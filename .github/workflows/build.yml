@@ -12,11 +12,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Project files nikalo
+      - name: Sabse nayi project zip nikalo
         run: |
-          test -f nexo-project.zip || { echo "::error::nexo-project.zip repo ke root me nahi mili."; exit 1; }
-          unzip -o nexo-project.zip
+          # Phone kabhi kabhi naam badal deta hai (nexo-project(1).zip). Isliye sabse baad me upload hui zip use hoti hai.
+          ZIP=""; BEST=0
+          for f in nexo-project*.zip; do
+            [ -f "$f" ] || continue
+            T=$(git log -1 --format=%ct -- "$f")
+            echo "zip mili: $f (commit time ${T:-0})"
+            if [ "${T:-0}" -gt "$BEST" ]; then BEST="${T:-0}"; ZIP="$f"; fi
+          done
+          [ -n "$ZIP" ] || { echo "::error::nexo-project*.zip repo ke root me nahi mili."; exit 1; }
+          echo "Is zip se build hogi: $ZIP"
+          unzip -o "$ZIP"
+          test -f app/src/main/AndroidManifest.xml || { echo "::error::Zip ke andar app/ folder nahi mila."; exit 1; }
 
       - uses: actions/setup-java@v4
         with:
