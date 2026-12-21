@@ -30,6 +30,11 @@ jobs:
           echo "Is zip se build hogi: $ZIP"
           unzip -o "$ZIP"
           test -f app/src/main/AndroidManifest.xml || { echo "::error::Zip ke andar app/ folder nahi mila."; exit 1; }
+          # Repo root me rakhi alag files zip wali files ke upar copy hoti hain
+          for f in *.kt; do
+            if [ -f "$f" ]; then cp "$f" app/src/main/java/com/padhai/mode/; fi
+          done
+          if [ -f AndroidManifest.xml ]; then cp AndroidManifest.xml app/src/main/; fi
 
       - uses: actions/setup-java@v4
         with:
