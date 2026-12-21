@@ -26,6 +26,27 @@ class BlockerService : AccessibilityService() {
     private var lastRebuildAt = 0L
     private var alwaysAllowed: Set<String> = emptySet()
 
+    // Alarm late ho ya phone band kar de, to ye har 15 second me timer check karta hai.
+    private val ticker = object : Runnable {
+        override fun run() {
+            Schedule.runDue(this@BlockerService)
+            handler.postDelayed(this, 15_000L)
+        }
+    }
+
+    companion object {
+        private var instance: BlockerService? = null
+        fun goHome() {
+            instance?.performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+    }
+
+    override fun onDestroy() {
+        instance = null
+        handler.removeCallbacks(ticker)
+        super.onDestroy()
+    }
+
     /**
      * Strict session me ye apps hamesha band: inse accessibility OFF, force stop ya uninstall ho sakta hai.
      * Play Store aur App Market bhi yahan hain, kyunki wahan se bhi app uninstall ho jata hai.
@@ -54,12 +75,17 @@ class BlockerService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+        Schedule.setAlarms(this)
         rebuildAlwaysAllowed()
         if (Prefs.isActive(this)) KeepAliveService.start(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        Schedule.runDue(this)
         if (!Prefs.isActive(this)) return
 
         val pkg = event.packageName?.toString() ?: return

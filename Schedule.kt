@@ -1,0 +1,98 @@
+package com.padhai.mode
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import java.util.Calendar
+
+data class Slot(val on: Boolean, val hour: Int, val minute: Int, val duration: Int, val strict: Boolean)
+
+/** Do auto timer: tay time par session roz khud shuru hota hai. */
+object Schedule {
+    const val COUNT = 2
+
+    private fun sp(c: Context) =
+        c.applicationContext.getSharedPreferences("padhai_schedule", Context.MODE_PRIVATE)
+
+    fun get(c: Context, i: Int): Slot {
+        val s = sp(c)
+        return Slot(
+            s.getBoolean("on$i", false), s.getInt("h$i", if (i == 0) 6 else 18),
+            s.getInt("m$i", 0), s.getInt("d$i", 60), s.getBoolean("s$i", false)
+        )
+    }
+
+    fun save(c: Context, i: Int, slot: Slot) {
+        // Save karte waqt jo window chal rahi ho use chhod do, taaki session achanak shuru na ho.
+        sp(c).edit()
+            .putBoolean("on$i", slot.on).putInt("h$i", slot.hour).putInt("m$i", slot.minute)
+            .putInt("d$i", slot.duration).putBoolean("s$i", slot.strict)
+            .putLong("last$i", current(slot, System.currentTimeMillis()) ?: 0L)
+            .apply()
+        setAlarms(c)
+    }
+
+    private fun startAt(slot: Slot, now: Long, day: Int): Long = Calendar.getInstance().run {
+        timeInMillis = now
+        add(Calendar.DAY_OF_YEAR, day)
+        set(Calendar.HOUR_OF_DAY, slot.hour)
+        set(Calendar.MINUTE, slot.minute)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+        timeInMillis
+    }
+
+    /** Abhi jis window me hain uska start time (raat 12 baje ke paar wali bhi). */
+    private fun current(slot: Slot, now: Long): Long? =
+        listOf(0, -1).map { startAt(slot, now, it) }
+            .firstOrNull { now >= it && now < it + slot.duration * 60_000L }
+
+    fun nextStart(slot: Slot, now: Long): Long {
+        val today = startAt(slot, now, 0)
+        return if (today > now) today else startAt(slot, now, 1)
+    }
+
+    @Synchronized
+    fun runDue(c: Context) {
+        val now = System.currentTimeMillis()
+        for (i in 0 until COUNT) {
+            val slot = get(c, i)
+            if (!slot.on) continue
+            val start = current(slot, now) ?: continue
+            if (sp(c).getLong("last$i", 0L) == start) continue
+            sp(c).edit().putLong("last$i", start).apply()
+            val end = start + slot.duration * 60_000L
+            if (end - now < 60_000L) continue
+            val fresh = Prefs.startUntil(c, end, slot.strict)
+            KeepAliveService.start(c)
+            if (fresh) BlockerService.goHome()
+        }
+    }
+
+    fun setAlarms(c: Context) {
+        val am = c.getSystemService(AlarmManager::class.java)
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val show = PendingIntent.getActivity(c, 9, Intent(c, MainActivity::class.java), flags)
+        for (i in 0 until COUNT) {
+            val pi = PendingIntent.getBroadcast(c, 10 + i, Intent(c, ScheduleReceiver::class.java), flags)
+            am.cancel(pi)
+            val slot = get(c, i)
+            if (!slot.on) continue
+            val at = nextStart(slot, System.currentTimeMillis())
+            try {
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi)
+            } catch (_: SecurityException) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            }
+        }
+    }
+}
+
+class ScheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        Schedule.runDue(context)
+        Schedule.setAlarms(context)
+    }
+}
