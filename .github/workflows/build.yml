@@ -30,11 +30,19 @@ jobs:
           echo "Is zip se build hogi: $ZIP"
           unzip -o "$ZIP"
           test -f app/src/main/AndroidManifest.xml || { echo "::error::Zip ke andar app/ folder nahi mila."; exit 1; }
-          # Repo root me rakhi alag files zip wali files ke upar copy hoti hain
-          for f in *.kt; do
-            if [ -f "$f" ]; then cp "$f" app/src/main/java/com/padhai/mode/; fi
+          # Repo root me rakhi alag files zip wali files ke upar copy hoti hain.
+          # "Naam (1).kt" jaise duplicate naam bhi chalte hain: sabse bada number sabse naya maana jata hai.
+          D=app/src/main/java/com/padhai/mode
+          { ls *.kt AndroidManifest*.xml 2>/dev/null || true; } | while read -r f; do
+            base=$(echo "$f" | sed -E 's/ \([0-9]+\)(\.[a-z]+)$/\1/')
+            n=$(echo "$f" | sed -nE 's/.* \(([0-9]+)\)\.[a-z]+$/\1/p')
+            echo "${n:-0}|$base|$f"
+          done | sort -t'|' -k1,1n | while IFS='|' read -r n base f; do
+            case "$base" in
+              *.xml) cp "$f" app/src/main/AndroidManifest.xml ;;
+              *) cp "$f" "$D/$base" ;;
+            esac
           done
-          if [ -f AndroidManifest.xml ]; then cp AndroidManifest.xml app/src/main/; fi
 
       - uses: actions/setup-java@v4
         with:
@@ -83,3 +91,4 @@ jobs:
             gh release create "$APP_VERSION" "$APK" --title "Nexo $APP_VERSION" --notes "Nexo $APP_VERSION" --target "$GITHUB_SHA" --latest
           fi
           
+
