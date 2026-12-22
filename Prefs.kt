@@ -15,6 +15,11 @@ object Prefs {
     private const val KEY_BOOT = "boot_count"
     private const val KEY_BLOCKED = "blocked_count"
     private const val KEY_PROFILE = "profile"
+    private const val KEY_EM_PKG = "emergency_pkg"
+    private const val KEY_EM_UNTIL = "emergency_until"
+    private const val KEY_EM_USED = "emergency_used"
+    private const val KEY_POMO = "pomodoro"
+    private const val KEY_START_ELAPSED = "start_elapsed"
     private const val MAX_MINUTES = 180
     private var cachedBoot = -1
 
@@ -39,7 +44,7 @@ object Prefs {
 
     fun isStrict(c: Context): Boolean = sp(c).getBoolean(KEY_STRICT, false)
 
-    fun startSession(c: Context, minutes: Int, strict: Boolean) {
+    fun startSession(c: Context, minutes: Int, strict: Boolean, pomodoro: Boolean = false) {
         val now = System.currentTimeMillis()
         val duration = minutes.coerceIn(10, MAX_MINUTES) * 60_000L
         val end = now + duration
@@ -51,6 +56,9 @@ object Prefs {
             .putInt(KEY_BOOT, bootCount(c))
             .putBoolean(KEY_STRICT, strict)
             .putInt(KEY_BLOCKED, 0)
+            .putBoolean(KEY_EM_USED, false)
+            .putBoolean(KEY_POMO, pomodoro)
+            .putLong(KEY_START_ELAPSED, SystemClock.elapsedRealtime())
             .putString(KEY_LOG, encodeLog(log))
             .apply()
     }
@@ -70,9 +78,41 @@ object Prefs {
             .putInt(KEY_BOOT, bootCount(c))
             .putBoolean(KEY_STRICT, strict || (!fresh && isStrict(c)))
             .putString(KEY_LOG, encodeLog(log))
-        if (fresh) edit.putInt(KEY_BLOCKED, 0)
+        if (fresh) edit.putInt(KEY_BLOCKED, 0).putBoolean(KEY_EM_USED, false).putBoolean(KEY_POMO, false)
         edit.apply()
         return fresh
+    }
+
+    fun isPomodoro(c: Context): Boolean = sp(c).getBoolean(KEY_POMO, false)
+
+    /** Pomodoro: 25 min focus + 5 min break, repeat. Break ka bacha hua time (ms); 0 = focus chal raha hai. */
+    fun breakLeftMs(c: Context): Long {
+        if (!isPomodoro(c) || !isActive(c)) return 0L
+        val e = SystemClock.elapsedRealtime() - sp(c).getLong(KEY_START_ELAPSED, 0L)
+        if (e < 0L) return 0L
+        val cycle = 30 * 60_000L
+        val pos = e % cycle
+        return if (pos >= 25 * 60_000L) cycle - pos else 0L
+    }
+
+    /** Emergency: bacha hua time (ms). 0 = koi emergency app khula nahi. */
+    fun emergencyLeftMs(c: Context): Long {
+        val left = sp(c).getLong(KEY_EM_UNTIL, 0L) - SystemClock.elapsedRealtime()
+        return if (left in 1..60_000L) left else 0L
+    }
+
+    fun emergencyPkg(c: Context): String =
+        if (emergencyLeftMs(c) > 0L) sp(c).getString(KEY_EM_PKG, "") ?: "" else ""
+
+    /** Is session me emergency pehle hi li ja chuki hai ya nahi (ek session me sirf ek baar). */
+    fun emergencyUsed(c: Context): Boolean = sp(c).getBoolean(KEY_EM_USED, false)
+
+    /** Ek session me sirf ek baar: ek app, 1 minute ke liye. false = emergency pehle hi use ho chuki hai. */
+    fun startEmergency(c: Context, pkg: String): Boolean {
+        if (emergencyUsed(c)) return false
+        sp(c).edit().putBoolean(KEY_EM_USED, true).putString(KEY_EM_PKG, pkg)
+            .putLong(KEY_EM_UNTIL, SystemClock.elapsedRealtime() + 60_000L).apply()
+        return true
     }
 
     fun stopSession(c: Context) {

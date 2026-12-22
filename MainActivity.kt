@@ -319,6 +319,7 @@ fun HomeScreen(
     onPick: () -> Unit,
     refresh: () -> Unit
 ) {
+    var pomodoro by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
     val left = remember(now) { Prefs.remainingMs(ctx) }
     val active = left > 0L
@@ -472,6 +473,20 @@ fun HomeScreen(
                 }
             }
 
+            NexoCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Pomodoro", fontWeight = FontWeight.Medium)
+                        Text(
+                            "25 min focus, then 5 min break, repeating. All apps open in breaks.",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    NexoSwitch(checked = pomodoro, onChange = { pomodoro = it })
+                }
+            }
+
             AutoTimerCard()
 
             if (allowedCount == 0) {
@@ -492,7 +507,7 @@ fun HomeScreen(
                     // Button dabate waqt dobara check: accessibility band ho to session shuru nahi.
                     if (isServiceEnabled(ctx)) {
                         Prefs.setProfile(ctx, profile)
-                        Prefs.startSession(ctx, minutes.toInt(), strict)
+                        Prefs.startSession(ctx, minutes.toInt(), strict, pomodoro)
                         KeepAliveService.start(ctx)
                     }
                     refresh()
@@ -555,7 +570,9 @@ fun SessionScreen(
         value = loadApps(ctx).filter { it.pkg in allowed }
     }
     val status = (if (strictOn) "Strict Mode Active" else "Session Active") +
-        (if (profile.isNotEmpty()) " \u2022 $profile" else "")
+        (if (profile.isNotEmpty()) " \u2022 $profile" else "") +
+        (if (!Prefs.isPomodoro(ctx)) "" else if (Prefs.breakLeftMs(ctx) > 0L)
+            " \u2022 Break ${Prefs.breakLeftMs(ctx) / 60_000L + 1}m" else " \u2022 Focus")
 
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -600,6 +617,7 @@ fun SessionScreen(
                     }
                 }
             }
+            if (strictOn) EmergencyButton()
             Spacer(Modifier.height(4.dp))
         }
 

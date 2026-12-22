@@ -26,12 +26,14 @@ class BlockerService : AccessibilityService() {
     private var lastRebuildAt = 0L
     private var alwaysAllowed: Set<String> = emptySet()
     private var lastRealPkg = ""
+    private var wasBreak = false
 
     // Alarm late ho ya phone band kar de, to ye har 15 second me timer check karta hai.
     private val ticker = object : Runnable {
         override fun run() {
             Schedule.runDue(this@BlockerService)
-            handler.postDelayed(this, 15_000L)
+            checkBreakEnd()
+            handler.postDelayed(this, 5_000L)
         }
     }
 
@@ -114,6 +116,8 @@ class BlockerService : AccessibilityService() {
             blockNow(pkg)
             return
         }
+        // Pomodoro break: escape apps ko chhodkar baaki sab khula hai.
+        if (Prefs.breakLeftMs(this) > 0L) return
         // Emergency: ye ek app 1 minute ke liye allow hai.
         if (pkg == Prefs.emergencyPkg(this)) return
         if (pkg in alwaysAllowed) return
@@ -136,13 +140,28 @@ class BlockerService : AccessibilityService() {
         blockNow(pkg)
     }
 
+    /** Break khatam hote hi jo app khula hai (aur allowed nahi hai) use Home bhej do. */
+    private fun checkBreakEnd() {
+        val active = Prefs.isActive(this)
+        val inBreak = active && Prefs.breakLeftMs(this) > 0L
+        if (wasBreak && !inBreak && active) {
+            val p = lastRealPkg
+            if (p.isNotEmpty() && p !in alwaysAllowed && p !in Prefs.getAllowed(this) &&
+                p != Prefs.emergencyPkg(this) && !isCurrentKeyboard(p)
+            ) blockNow(p)
+        }
+        wasBreak = inBreak
+    }
+
     private fun isSidebar(pkg: String): Boolean =
         pkg.contains("sidebar", ignoreCase = true) &&
             (pkg.startsWith("com.coloros.") || pkg.startsWith("com.oplus.") ||
                 pkg.startsWith("com.oppo.") || pkg.startsWith("com.realme."))
 
     private fun blockNow(pkg: String) {
-        performGlobalAction(GLOBAL_ACTION_HOME)
+        // Pehle BACK: Realme sidebar/floating window me khula app ya panel band ho, phir HOME.
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 150L)
 
         val now = System.currentTimeMillis()
         if (now - lastCountAt > 1500) {
