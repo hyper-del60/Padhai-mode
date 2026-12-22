@@ -1,0 +1,240 @@
+package com.padhai.mode
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.telecom.TelecomManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+
+/**
+ * Session chalu hone par har naye khule app ko check karta hai.
+ * Agar app allowed list mein nahi hai, to seedha Home screen par bhej deta hai.
+ */
+class BlockerService : AccessibilityService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastToastAt = 0L
+    private var lastCountAt = 0L
+    private var lastRebuildAt = 0L
+    private var alwaysAllowed: Set<String> = emptySet()
+    private var lastRealPkg = ""
+
+    // Alarm late ho ya phone band kar de, to ye har 15 second me timer check karta hai.
+    private val ticker = object : Runnable {
+        override fun run() {
+            Schedule.runDue(this@BlockerService)
+            handler.postDelayed(this, 15_000L)
+        }
+    }
+
+    companion object {
+        private var instance: BlockerService? = null
+        fun isEscape(pkg: String): Boolean = instance?.escapeApps?.contains(pkg) == true
+
+        /** 1 minute baad emergency wale app ko Home par bhej do (agar abhi bhi wahi khula hai). */
+        fun startEmergencyTimer(pkg: String) {
+            val s = instance ?: return
+            s.handler.postDelayed({
+                if (Prefs.isActive(s) && s.lastRealPkg == pkg) {
+                    s.performGlobalAction(GLOBAL_ACTION_HOME)
+                    Toast.makeText(s, "Emergency time is over.", Toast.LENGTH_SHORT).show()
+                }
+            }, 60_500L)
+        }
+
+        fun goHome() {
+            instance?.performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+    }
+
+    override fun onDestroy() {
+        instance = null
+        handler.removeCallbacks(ticker)
+        super.onDestroy()
+    }
+
+    /**
+     * Strict session me ye apps hamesha band: inse accessibility OFF, force stop ya uninstall ho sakta hai.
+     * Play Store aur App Market bhi yahan hain, kyunki wahan se bhi app uninstall ho jata hai.
+     */
+    private val escapeApps = setOf(
+        "com.android.settings",
+        "com.google.android.packageinstaller",
+        "com.android.packageinstaller",
+        "com.oplus.appdetail",
+        "com.coloros.safecenter",
+        "com.oplus.battery",
+        "com.coloros.phonemanager",
+        "com.oplus.phonemanager",
+        "com.android.vending",
+        "com.heytap.market",
+        "com.oppo.market",
+        "com.samsung.android.packageinstaller",
+        "com.samsung.android.lool",
+        "com.sec.android.app.samsungapps",
+        "com.miui.securitycenter",
+        "com.miui.packageinstaller",
+        "com.xiaomi.market",
+        "com.iqoo.secure",
+        "com.vivo.appstore"
+    )
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+        Schedule.setAlarms(this)
+        rebuildAlwaysAllowed()
+        if (Prefs.isActive(this)) KeepAliveService.start(this)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        Schedule.runDue(this)
+        if (!Prefs.isActive(this)) return
+
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName) return
+        // Realme/OPPO/OnePlus Smart Sidebar: yahan se apps nikalte hain, session me ise khulne nahi dena.
+        if (isSidebar(pkg)) {
+            blockNow(pkg)
+            return
+        }
+        if (!isCurrentKeyboard(pkg) && hasLauncherIcon(pkg)) lastRealPkg = pkg
+        if (Prefs.isStrict(this) && pkg in escapeApps) {
+            blockNow(pkg)
+            return
+        }
+        // Emergency: ye ek app 1 minute ke liye allow hai.
+        if (pkg == Prefs.emergencyPkg(this)) return
+        if (pkg in alwaysAllowed) return
+        if (pkg in Prefs.getAllowed(this)) return
+
+        // Abhi ka keyboard turant allow (bina 3 second ruke), warna typing ke beech app kat jata tha.
+        if (isCurrentKeyboard(pkg)) return
+
+        // Keyboard ya launcher badla ho sakta hai: list (3 second me ek baar se zyada nahi) dobara bana ke check karo.
+        if (SystemClock.elapsedRealtime() - lastRebuildAt > 3000L) {
+            rebuildAlwaysAllowed()
+            if (pkg in alwaysAllowed) return
+        }
+
+        // Allowed app ke andar click/typing par share sheet, file/photo picker, Google ke popup jaisi
+        // helper windows khulti hain. Inka launcher icon nahi hota, ye koi app nahi hain, isliye inhe
+        // block nahi karte. Warna allowed app aur keyboard dono kat jate the.
+        if (!hasLauncherIcon(pkg)) return
+
+        blockNow(pkg)
+    }
+
+    private fun isSidebar(pkg: String): Boolean =
+        pkg.contains("sidebar", ignoreCase = true) &&
+            (pkg.startsWith("com.coloros.") || pkg.startsWith("com.oplus.") ||
+                pkg.startsWith("com.oppo.") || pkg.startsWith("com.realme."))
+
+    private fun blockNow(pkg: String) {
+        performGlobalAction(GLOBAL_ACTION_HOME)
+
+        val now = System.currentTimeMillis()
+        if (now - lastCountAt > 1500) {
+            lastCountAt = now
+            Prefs.addBlocked(this)
+        }
+        if (now - lastToastAt > 2000) {
+            lastToastAt = now
+            val mins = Prefs.remainingMs(this) / 60_000L + 1
+            handler.post {
+                Toast.makeText(
+                    this,
+                    "Study time! $mins min left.\n($pkg)",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    /** Ye package abhi ka default keyboard hai ya nahi (list ke purane hone par bhi sahi jawab deta hai). */
+    private fun isCurrentKeyboard(pkg: String): Boolean = try {
+        val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        ComponentName.unflattenFromString(current ?: "")?.packageName == pkg
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Jis package ka launcher icon hota hai wahi asli app hai (wahi allowed list me chuna ja sakta hai).
+     * Bina icon wale package helper hain (share sheet, file/photo picker, Google popup, phone ke overlay).
+     * Shak ho (error aaye) to true, yani block wali taraf.
+     */
+    private fun hasLauncherIcon(pkg: String): Boolean = try {
+        packageManager.getLaunchIntentForPackage(pkg) != null
+    } catch (_: Exception) {
+        true
+    }
+
+    private fun isSystemApp(info: ApplicationInfo?): Boolean =
+        info != null && (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+
+    /**
+     * Wo apps jinhe hamesha chalne dena hai: system UI, launcher, keyboard, dialer.
+     * Sirf default launcher/keyboard aur system wale allow hote hain. Koi bhi baad me install hua
+     * app khud ko "launcher" ya "keyboard" bata kar block se bach nahi sakta.
+     */
+    private fun rebuildAlwaysAllowed() {
+        val set = HashSet<String>()
+        set += packageName
+        set += listOf(
+            "android",
+            "com.android.systemui",
+            "com.google.android.permissioncontroller",
+            "com.android.permissioncontroller",
+            // Calls aur emergency: incoming call screen, telecom aur emergency dialer kabhi block nahi hone chahiye.
+            "com.android.incallui",
+            "com.android.server.telecom",
+            "com.android.phone",
+            "com.android.emergency",
+            "com.samsung.android.incallui"
+        )
+        try {
+            val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName?.let { set += it }
+            packageManager.queryIntentActivities(home, 0).forEach {
+                // Settings ke andar ek "FallbackHome" hota hai; use launcher maan kar allow nahi karna.
+                val p = it.activityInfo.packageName
+                if (p != "com.android.settings" && isSystemApp(it.activityInfo.applicationInfo)) set += p
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            val currentPkg = ComponentName.unflattenFromString(current ?: "")?.packageName
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.enabledInputMethodList.forEach {
+                val isCurrent = currentPkg != null && it.packageName == currentPkg
+                if (isCurrent || currentPkg == null || isSystemApp(it.serviceInfo.applicationInfo)) {
+                    set += it.packageName
+                }
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val telecom = getSystemService(TELECOM_SERVICE) as TelecomManager
+            telecom.defaultDialerPackage?.let { set += it }
+        } catch (_: Exception) {
+        }
+        alwaysAllowed = set
+        lastRebuildAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onInterrupt() {}
+}
