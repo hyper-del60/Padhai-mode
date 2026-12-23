@@ -7,7 +7,7 @@ import android.content.Context
 import android.content.Intent
 import java.util.Calendar
 
-data class Slot(val on: Boolean, val hour: Int, val minute: Int, val duration: Int, val strict: Boolean)
+data class Slot(val on: Boolean, val hour: Int, val minute: Int, val duration: Int, val strict: Boolean, val pomo: Int = 0)
 
 /** Do auto timer: tay time par session roz khud shuru hota hai. */
 object Schedule {
@@ -20,7 +20,7 @@ object Schedule {
         val s = sp(c)
         return Slot(
             s.getBoolean("on$i", false), s.getInt("h$i", if (i == 0) 6 else 18),
-            s.getInt("m$i", 0), s.getInt("d$i", 60), s.getBoolean("s$i", false)
+            s.getInt("m$i", 0), s.getInt("d$i", 60), s.getBoolean("s$i", false), s.getInt("p$i", 0)
         )
     }
 
@@ -28,7 +28,7 @@ object Schedule {
         // Save karte waqt jo window chal rahi ho use chhod do, taaki session achanak shuru na ho.
         sp(c).edit()
             .putBoolean("on$i", slot.on).putInt("h$i", slot.hour).putInt("m$i", slot.minute)
-            .putInt("d$i", slot.duration).putBoolean("s$i", slot.strict)
+            .putInt("d$i", slot.duration).putBoolean("s$i", slot.strict).putInt("p$i", slot.pomo)
             .putLong("last$i", current(slot, System.currentTimeMillis()) ?: 0L)
             .apply()
         setAlarms(c)
@@ -65,7 +65,7 @@ object Schedule {
             sp(c).edit().putLong("last$i", start).apply()
             val end = start + slot.duration * 60_000L
             if (end - now < 60_000L) continue
-            val fresh = Prefs.startUntil(c, end, slot.strict)
+            val fresh = Prefs.startUntil(c, end, slot.strict, slot.pomo)
             KeepAliveService.start(c)
             if (fresh) BlockerService.goHome()
         }

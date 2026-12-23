@@ -19,6 +19,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Date
 
+fun pomoLabel(mode: Int): String = when (mode) {
+    1 -> "25 + 5 min"
+    2 -> "2 min test"
+    else -> "Off"
+}
+
 @Composable
 fun AutoTimerCard() {
     val ctx = LocalContext.current
@@ -65,6 +71,9 @@ fun AutoTimerCard() {
                     Text("Strict", fontSize = 13.sp, color = muted)
                     Spacer(Modifier.width(8.dp))
                     NexoSwitch(checked = s.strict, onChange = { update(i, s.copy(strict = it)) })
+                }
+                TextButton(onClick = { update(i, s.copy(pomo = (s.pomo + 1) % 3)) }) {
+                    Text("Pomodoro: " + pomoLabel(s.pomo), fontSize = 13.sp)
                 }
                 if (s.on) {
                     val day = if (DateUtils.isToday(next)) "today" else "tomorrow"

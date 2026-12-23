@@ -249,7 +249,7 @@ fun App(resumed: Boolean) {
     var minutes by rememberSaveable { mutableStateOf(60f) }
     var strict by rememberSaveable { mutableStateOf(true) }
     var profile by rememberSaveable { mutableStateOf(Prefs.getProfile(ctx).ifEmpty { StudyProfiles[0] }) }
-    var pomodoro by rememberSaveable { mutableStateOf(false) }
+    var pomodoro by rememberSaveable { mutableStateOf(0) }
 
     // Timer sirf tab chalta hai jab app saamne ho aur session chal raha ho (battery bachti hai).
     LaunchedEffect(resumed, session) {
@@ -314,12 +314,11 @@ fun HomeScreen(
     onStrict: (Boolean) -> Unit,
     profile: String,
     onProfile: (String) -> Unit,
-    pomodoro: Boolean,
-    onPomodoro: (Boolean) -> Unit,
+    pomodoro: Int,
+    onPomodoro: (Int) -> Unit,
     onPick: () -> Unit,
     refresh: () -> Unit
 ) {
-    var pomodoro by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
     val left = remember(now) { Prefs.remainingMs(ctx) }
     val active = left > 0L
@@ -402,13 +401,15 @@ fun HomeScreen(
             StudySlider(minutes, onMinutes)
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Pomodoro (coming soon)",
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                NexoSwitch(checked = false, onChange = onPomodoro, enabled = false)
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Pomodoro", fontWeight = FontWeight.Medium)
+                    Text(
+                        "Tap to switch: Off, 25 + 5 min, or 2 min test (1 min focus, 1 min break). Apps open in breaks.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = { onPomodoro((pomodoro + 1) % 3) }) { Text(pomoLabel(pomodoro)) }
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -470,20 +471,6 @@ fun HomeScreen(
                         }
                         NexoSwitch(checked = strict, onChange = onStrict)
                     }
-                }
-            }
-
-            NexoCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Pomodoro", fontWeight = FontWeight.Medium)
-                        Text(
-                            "25 min focus, then 5 min break, repeating. All apps open in breaks.",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    NexoSwitch(checked = pomodoro, onChange = { pomodoro = it })
                 }
             }
 

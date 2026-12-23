@@ -18,7 +18,7 @@ object Prefs {
     private const val KEY_EM_PKG = "emergency_pkg"
     private const val KEY_EM_UNTIL = "emergency_until"
     private const val KEY_EM_USED = "emergency_used"
-    private const val KEY_POMO = "pomodoro"
+    private const val KEY_POMO = "pomo_mode" // 0 = off, 1 = 25+5, 2 = 2 min test (1+1)
     private const val KEY_START_ELAPSED = "start_elapsed"
     private const val MAX_MINUTES = 180
     private var cachedBoot = -1
@@ -44,7 +44,7 @@ object Prefs {
 
     fun isStrict(c: Context): Boolean = sp(c).getBoolean(KEY_STRICT, false)
 
-    fun startSession(c: Context, minutes: Int, strict: Boolean, pomodoro: Boolean = false) {
+    fun startSession(c: Context, minutes: Int, strict: Boolean, pomodoro: Int = 0) {
         val now = System.currentTimeMillis()
         val duration = minutes.coerceIn(10, MAX_MINUTES) * 60_000L
         val end = now + duration
@@ -57,14 +57,14 @@ object Prefs {
             .putBoolean(KEY_STRICT, strict)
             .putInt(KEY_BLOCKED, 0)
             .putBoolean(KEY_EM_USED, false)
-            .putBoolean(KEY_POMO, pomodoro)
+            .putInt(KEY_POMO, pomodoro)
             .putLong(KEY_START_ELAPSED, SystemClock.elapsedRealtime())
             .putString(KEY_LOG, encodeLog(log))
             .apply()
     }
 
     /** Auto timer: session ko end tak chalao; chal raha ho to sirf aage badhao. true = naya session. */
-    fun startUntil(c: Context, end: Long, strict: Boolean): Boolean {
+    fun startUntil(c: Context, end: Long, strict: Boolean, pomodoro: Int = 0): Boolean {
         val now = System.currentTimeMillis()
         val left = remainingMs(c)
         val fresh = left == 0L
@@ -78,21 +78,23 @@ object Prefs {
             .putInt(KEY_BOOT, bootCount(c))
             .putBoolean(KEY_STRICT, strict || (!fresh && isStrict(c)))
             .putString(KEY_LOG, encodeLog(log))
-        if (fresh) edit.putInt(KEY_BLOCKED, 0).putBoolean(KEY_EM_USED, false).putBoolean(KEY_POMO, false)
+        if (fresh) edit.putInt(KEY_BLOCKED, 0).putBoolean(KEY_EM_USED, false).putInt(KEY_POMO, pomodoro).putLong(KEY_START_ELAPSED, SystemClock.elapsedRealtime())
         edit.apply()
         return fresh
     }
 
-    fun isPomodoro(c: Context): Boolean = sp(c).getBoolean(KEY_POMO, false)
+    fun isPomodoro(c: Context): Boolean = sp(c).getInt(KEY_POMO, 0) != 0
 
     /** Pomodoro: 25 min focus + 5 min break, repeat. Break ka bacha hua time (ms); 0 = focus chal raha hai. */
     fun breakLeftMs(c: Context): Long {
         if (!isPomodoro(c) || !isActive(c)) return 0L
         val e = SystemClock.elapsedRealtime() - sp(c).getLong(KEY_START_ELAPSED, 0L)
         if (e < 0L) return 0L
-        val cycle = 30 * 60_000L
+        val test = sp(c).getInt(KEY_POMO, 0) == 2
+        val focus = if (test) 60_000L else 25 * 60_000L
+        val cycle = focus + (if (test) 60_000L else 5 * 60_000L)
         val pos = e % cycle
-        return if (pos >= 25 * 60_000L) cycle - pos else 0L
+        return if (pos >= focus) cycle - pos else 0L
     }
 
     /** Emergency: bacha hua time (ms). 0 = koi emergency app khula nahi. */
