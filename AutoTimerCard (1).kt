@@ -1,0 +1,85 @@
+package com.padhai.mode
+
+import android.Manifest
+import android.app.TimePickerDialog
+import android.os.Build
+import android.text.format.DateFormat
+import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Date
+
+fun pomoLabel(mode: Int): String = when (mode) {
+    1 -> "25 + 5 min"
+    2 -> "2 + 2 min"
+    else -> "Off"
+}
+
+@Composable
+fun AutoTimerCard() {
+    val ctx = LocalContext.current
+    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val slots = remember {
+        mutableStateListOf<Slot>().apply { repeat(Schedule.COUNT) { add(Schedule.get(ctx, it)) } }
+    }
+    fun update(i: Int, s: Slot) {
+        slots[i] = s
+        Schedule.save(ctx, i, s)
+    }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    NexoCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Auto timers", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Starts by itself every day. Tap a time to change it.", fontSize = 13.sp, color = muted)
+            slots.forEachIndexed { i, s ->
+                val next = Schedule.nextStart(s, System.currentTimeMillis())
+                val time = DateFormat.getTimeFormat(ctx).format(Date(next))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        Modifier.weight(1f).clickable {
+                            TimePickerDialog(
+                                ctx,
+                                { _, h, m -> update(i, slots[i].copy(hour = h, minute = m)) },
+                                s.hour, s.minute, DateFormat.is24HourFormat(ctx)
+                            ).show()
+                        }
+                    ) {
+                        Text("Timer ${i + 1}", fontSize = 13.sp, color = muted)
+                        Text(time, fontSize = 30.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                    NexoSwitch(checked = s.on, onChange = { on ->
+                        if (on && Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        update(i, s.copy(on = on))
+                    })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { update(i, s.copy(duration = (s.duration - 15).coerceAtLeast(15))) }) { Text("\u2212", fontSize = 20.sp) }
+                    Text("${s.duration} min")
+                    TextButton(onClick = { update(i, s.copy(duration = (s.duration + 15).coerceAtMost(180))) }) { Text("+", fontSize = 20.sp) }
+                    Spacer(Modifier.weight(1f))
+                    Text("Strict", fontSize = 13.sp, color = muted)
+                    Spacer(Modifier.width(8.dp))
+                    NexoSwitch(checked = s.strict, onChange = { update(i, s.copy(strict = it)) })
+                }
+                TextButton(onClick = { update(i, s.copy(pomo = (s.pomo + 1) % 3)) }) {
+                    Text("Pomodoro: " + pomoLabel(s.pomo), fontSize = 13.sp)
+                }
+                if (s.on) {
+                    val day = if (DateUtils.isToday(next)) "today" else "tomorrow"
+                    Text("Next start: $day, $time", fontSize = 13.sp, color = muted)
+                }
+            }
+        }
+    }
+}
