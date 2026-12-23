@@ -30,6 +30,18 @@ jobs:
           echo "Is zip se build hogi: $ZIP"
           unzip -o "$ZIP"
           test -f app/src/main/AndroidManifest.xml || { echo "::error::Zip ke andar app/ folder nahi mila."; exit 1; }
+          # Sidebar ko turant pakadne ke liye accessibility config (windows padhne ki permission) yahin se set hoti hai.
+          mkdir -p app/src/main/res/xml
+          cat > app/src/main/res/xml/accessibility_service_config.xml <<'XMLEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
+              android:canRetrieveWindowContent="true"
+              android:notificationTimeout="0"
+              android:description="@string/service_description" />
+          XMLEOF
           # Repo root me rakhi alag files zip wali files ke upar copy hoti hain.
           # Naam kuch bhi ho ("Prefs (1).kt" bhi): jo file sabse baad me upload hui wahi jeetti hai.
           D=app/src/main/java/com/padhai/mode
