@@ -111,6 +111,8 @@ class BlockerService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        // tap bhi sunna hai, taaki "New Incognito tab" dabate hi pakda jaye
+        serviceInfo?.let { info -> info.eventTypes = info.eventTypes or AccessibilityEvent.TYPE_VIEW_CLICKED; serviceInfo = info }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         handler.removeCallbacks(fastTicker)
@@ -124,6 +126,10 @@ class BlockerService : AccessibilityService() {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             guardWindows()
+            return
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            blockPrivateClick(event)
             return
         }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -480,18 +486,27 @@ class BlockerService : AccessibilityService() {
     }
 
     /** Address ki jagah sirf page ka naam dikhe to: "... - YouTube" me "youtube.com" pakdo. */
-    private fun siteInTitle(title: String, sites: List<String>): String? = sites.firstOrNull {
-        val name = it.substringBefore('.')
-        name.length >= 4 && Regex("\\b" + Regex.escape(name) + "\\b", RegexOption.IGNORE_CASE).containsMatchIn(title)
+    /** Address bar chhupa ho (scroll kiya, ya login wala page pehle se khula) to page ke title se site pehchano. */
+    private fun siteInTitle(title: String, sites: List<String>): String? {
+        val t = title.trim().lowercase()
+        if (t.isEmpty() || "search" in t || "खोज" in t) return null // search results page site nahi hai
+        return sites.firstOrNull {
+            val brand = it.substringBefore('.')
+            val b = Regex.escape(brand)
+            // Naam title ke shuru me ("Instagram", "(3) Facebook – ...") ya aakhir me ("video - YouTube")
+            brand.length >= 4 && Regex("^(\\(\\d+\\+?\\) )?$b($| ?[-|•·–—:(])|[-|•·–—/:] *$b$").containsMatchIn(t)
+        }
     }
 
-    /** "https://www.youtube.com/watch" -> "youtube.com". Khali bar ya search ke shabd ho to null. */
     private fun siteHost(text: String): String? {
         val t = text.replace(Regex("\\p{Cf}"), "").trim().lowercase()
         if (t.isEmpty() || t.any { it.isWhitespace() }) return null
         val host = t.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
             .substringAfterLast('@').substringBefore(':').removePrefix("www.").trimEnd('.')
-        return if ('.' in host) host else null
+        // Google Translate proxy: www-youtube-com.translate.goog = www.youtube.com
+        val real = if (!host.endsWith(".translate.goog")) host
+        else host.removeSuffix(".translate.goog").replace("--", "|").replace('-', '.').replace('|', '-').removePrefix("www.")
+        return if ('.' in real) real else null
     }
 
     /** Settings me likhi list (block ya allow). Sirf "youtube" likha ho to "youtube.com" maante hain. */
@@ -501,6 +516,7 @@ class BlockerService : AccessibilityService() {
             .split('\n', ',', ' ')
             .filter { it.isNotBlank() }
             .mapNotNull { siteHost(if ('.' in it) it else "$it.com") }
+            .flatMap { listOf(it) + (siteAliases[it] ?: emptyList()) }
 
     private fun inList(host: String, sites: List<String>): Boolean =
         sites.any { host == it || host.endsWith(".$it") }
@@ -511,8 +527,8 @@ class BlockerService : AccessibilityService() {
         if (!webOn && !adultOn) return
         val now = SystemClock.elapsedRealtime()
         // Block karne ke baad page badalne ka thoda time do.
-        if (now - lastWebCheckAt < 400L || now - lastWebBlockAt < 1500L) return
-        if (!isBrowser(pkg)) return
+        if (now - lastWebCheckAt < 200L || now - lastWebBlockAt < 1500L) return
+        if (!isBrowser(pkg) && pkg !in inAppBrowsers) return
         lastWebCheckAt = now
         val root = try { rootInActiveWindow } catch (e: Exception) { null } ?: return
         if (root.packageName?.toString() != pkg) return
@@ -524,7 +540,7 @@ class BlockerService : AccessibilityService() {
             val page = scanPage(root)
             if (page.bars.any { it.isFocused }) return
             found = page.bars.firstNotNullOfOrNull { n -> siteHost(n.text?.toString() ?: "") }
-            if (found == null && pkg !in urlBarIds) {
+            if (found == null) {
                 title = page.title
                 if (now - lastWebDebugAt > 15_000L) {
                     lastWebDebugAt = now
@@ -535,11 +551,17 @@ class BlockerService : AccessibilityService() {
         val allowOnly = webOn && Prefs.feature(this, "web_allow", false)
         val userSites = if (webOn) webSites(allowOnly) else emptyList()
         val blockSites = if (!webOn || allowOnly) emptyList()
-        else userSites + (if (Prefs.feature(this, "web_social", true)) distractingSites else emptyList())
+        else userSites + (if (Prefs.feature(this, "web_social", true)) distractingSites else emptyList()) + proxySites
         // Break me sirf adult sites band; baaki sites khul sakti hain.
         val host: String = if (found != null) {
             val normalBad = !inBreak && (if (allowOnly) !inList(found, userSites) else inList(found, blockSites))
-            if (!normalBad && !(adultOn && isAdult(found))) return
+            if (!normalBad && !(adultOn && isAdult(found))) {
+                if (now - lastWebDebugAt > 10_000L) {
+                    lastWebDebugAt = now
+                    GuardLog.add("WEB", pkg, "address=$found, block nahi (website switch=$webOn, break=$inBreak, list=${userSites.size})")
+                }
+                return
+            }
             found
         } else {
             // Sirf naam se "allow" tay nahi ho sakta, isliye allow mode me yahan sirf adult.
@@ -572,6 +594,136 @@ class BlockerService : AccessibilityService() {
         GuardLog.add("BLOCK", pkg, "website: $host")
         Prefs.addBlocked(this)
         Toast.makeText(this, "Website blocked: $host", Toast.LENGTH_SHORT).show()
+    }
+
+    private val privateClickRe = Regex("(incognito|inprivate|private) (tab|window)|in incognito|secret mode|गुप्त", RegexOption.IGNORE_CASE)
+    private val inAppBrowsers = setOf("com.google.android.googlequicksearchbox", "org.telegram.messenger", "com.facebook.katana", "com.instagram.android")
+    private val proxySites = listOf("croxyproxy.com", "proxysite.com", "kproxy.com", "4everproxy.com", "proxyium.com")
+    private val siteAliases = mapOf(
+        "youtube.com" to listOf("youtu.be", "youtube-nocookie.com"),
+        "facebook.com" to listOf("fb.com", "fb.watch", "messenger.com"),
+        "instagram.com" to listOf("instagr.am"),
+        "twitter.com" to listOf("x.com"),
+        "x.com" to listOf("twitter.com")
+    )
+
+    private fun blockPrivateClick(event: AccessibilityEvent) {
+        if (!Prefs.isActive(this)) return
+        if (!Prefs.feature(this, "web", false) && !Prefs.feature(this, "web_adult", true)) return
+        val pkg = event.packageName?.toString() ?: return
+        if (!isBrowser(pkg)) return
+        val t = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).trim().lowercase()
+        if (t.length > 60 || !privateClickRe.containsMatchIn(t) || listOf("close", "lock", "बंद").any { it in t }) return
+        handler.postDelayed({
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://google.com")).setPackage(pkg)
+                        .putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, packageName)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+        }, 250L)
+        GuardLog.add("BLOCK", pkg, "private tab par tap: $t")
+        Prefs.addBlocked(this)
+        Toast.makeText(this, "Private / incognito blocked", Toast.LENGTH_SHORT).show()
+    }
+
+    private val adultSearchRe = Regex("\\b(porn\\w*|xxx|hentai|xnxx|xvideos?|sex ?videos?|nude videos?|blue film)\\b", RegexOption.IGNORE_CASE)
+    private var lastSplitScanAt = 0L
+
+    private fun pauseMedia() {
+        val audio = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        for (a in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+            audio.dispatchMediaKeyEvent(android.view.KeyEvent(a, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
+        }
+    }
+
+    /** Split screen / floating ke dusre hisse me adult site khuli ho to pakdo (break me bhi). */
+    private fun adultOnScreen(root: AccessibilityNodeInfo): Boolean {
+        val queue = arrayListOf(root)
+        var hits = 0
+        var i = 0
+        while (i < queue.size && i < 800) {
+            val n = queue[i++]
+            if (n.isVisibleToUser) {
+                val t = (n.text ?: n.contentDescription)?.toString() ?: ""
+                if (siteHost(t)?.let { isAdult(it) } == true) return true
+                if (!n.isEditable) hits += adultTitle.findAll(t).count()
+                if (hits >= 2) return true
+            }
+            for (c in 0 until n.childCount) n.getChild(c)?.let { queue.add(it) }
+        }
+        return false
+    }
+
+    private var lastScanAt = 0L
+    private var lastFullScanAt = 0L
+    private val privateRe = Regex(
+        "gone incognito|(you['’]?re|you are) (now )?(incognito|inprivate)|you['’]?re in an? (in)?private (window|tab|mode)|" +
+            "browsing inprivate|private browsing (mode )?is on|switch or close (incognito|inprivate|private) tabs?|" +
+            "secret mode is (turned )?on|आप गुप्त",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** Lagbhag har 250ms me kisi bhi app ki poori screen padhta hai: private/incognito tab ya adult content ho to hata deta hai. */
+    private fun checkScreen(pkg: String): Boolean {
+        if (!Prefs.feature(this, "web", false) && !Prefs.feature(this, "web_adult", true)) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastScanAt < 200L || now - lastWebBlockAt < 1500L) return false
+        lastScanAt = now
+        val browser = isBrowser(pkg)
+        val full = now - lastFullScanAt >= 1000L // poora page (adult words) 1 sec me ek baar
+        if (!browser && !full) return false
+        if (full) lastFullScanAt = now
+        val root = try { rootInActiveWindow } catch (e: Exception) { null } ?: return false
+        if (root.packageName?.toString() != pkg) return false
+        val queue = arrayListOf(root to false)
+        var adultHits = 0
+        var why: String? = null
+        var proof = ""
+        var i = 0
+        while (i < queue.size && i < 1500 && why == null) {
+            val (n, inPage) = queue[i++]
+            val web = inPage || n.className?.toString()?.contains("WebView") == true
+            if (n.isVisibleToUser) {
+                val t = (n.text?.toString()?.ifBlank { null } ?: n.contentDescription?.toString() ?: "").trim().lowercase()
+                // Sirf wahi nishaan jo private mode KHULA hone par dikhte hain, normal mode ke menu/button nahi
+                val id = n.viewIdResourceName?.substringAfter('/') ?: ""
+                if (browser && !web && !n.isEditable && (privateRe.containsMatchIn(t) || id.contains("incognito_badge"))) {
+                    why = "private/incognito tab"
+                    proof = " [" + id + ": " + t.take(50) + "]"
+                }
+                val isBar = listOf("url", "address", "omnibox", "location").any { id.contains(it) }
+                if (browser && !web && isBar && !n.isFocused && Prefs.feature(this, "web_adult", true) && adultSearchRe.containsMatchIn(t)) why = "adult search"
+                // chat me akela "xxx" (kisses) na gine
+                if (full && !n.isEditable) adultHits += adultTitle.findAll(t).count { browser || !it.value.equals("xxx", true) }
+                if (why == null && adultHits >= 2) why = "adult content"
+            }
+            if (full || !web) for (c in 0 until n.childCount) n.getChild(c)?.let { queue.add(it to web) }
+        }
+        val reason = why ?: return false
+        val again = now - lastWebBlockAt < 6000L
+        lastWebBlockAt = now
+        var moved = false
+        if (browser && !again) {
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://google.com"))
+                        .setPackage(pkg)
+                        .putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, packageName)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                moved = true
+            } catch (_: Exception) {
+            }
+        }
+        if (!moved) performGlobalAction(GLOBAL_ACTION_HOME)
+        GuardLog.add("BLOCK", pkg, reason + proof)
+        Prefs.addBlocked(this)
+        Toast.makeText(this, "Blocked: $reason", Toast.LENGTH_SHORT).show()
+        return true
     }
 
     private fun checkShortVideo(pkg: String) {
@@ -619,6 +771,8 @@ class BlockerService : AccessibilityService() {
     private fun foreground(snap: List<Win>): String? =
         snap.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.active || it.focused) && it.pkg.isNotEmpty() }?.pkg
 
+    private var lastSweepAt = 0L
+
     private fun guardWindows() {
         if (!Prefs.isActive(this)) return
         noteRotation()
@@ -655,6 +809,45 @@ class BlockerService : AccessibilityService() {
         }
 
         // 2) Asli foreground app: event chhoot jaye to bhi pakad lo.
+        // Floating / split-screen bhi: screen par jo app allowed nahi, use har aadhe sec me pakdo.
+        if (now - lastSweepAt >= 500L) {
+            lastSweepAt = now
+            val pip = if (android.os.Build.VERSION.SDK_INT < 26) null else try {
+                windows.firstOrNull { it.isInPictureInPictureMode }?.root?.packageName?.toString()
+            } catch (e: Exception) { null }
+            // PiP video Home/Back se band nahi hota, isliye blocked app ka video pause karo
+            if (pip != null && verdict(pip).first) pauseMedia()
+            if (now - lastSplitScanAt >= 1000L && Prefs.feature(this, "web_adult", true)) {
+                lastSplitScanAt = now
+                val bad = try {
+                    windows.firstOrNull { w ->
+                        w.type == AccessibilityWindowInfo.TYPE_APPLICATION && !w.isActive && !w.isFocused &&
+                            w.root?.let { adultOnScreen(it) } == true
+                    }
+                } catch (e: Exception) { null }
+                if (bad != null) {
+                    pauseMedia()
+                    // PiP Home se band nahi hota, waha sirf pause
+                    if (android.os.Build.VERSION.SDK_INT < 26 || !bad.isInPictureInPictureMode) {
+                        performGlobalAction(GLOBAL_ACTION_HOME)
+                        GuardLog.add("BLOCK", bad.root?.packageName?.toString() ?: "", "split/floating me adult content")
+                        Prefs.addBlocked(this)
+                        Toast.makeText(this, "Adult content blocked", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                }
+            }
+            for (w in snap) {
+                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION || w.active || w.focused) continue
+                if (w.pkg.isEmpty() || w.pkg == packageName || w.pkg == pip) continue
+                val (bad, reason) = verdict(w.pkg)
+                if (bad) {
+                    enforce(w.pkg, reason, null, snap)
+                    return
+                }
+            }
+        }
+
         val fg = foreground(snap) ?: return
         if (fg == packageName) return
         if (!isCurrentKeyboard(fg) && hasLauncherIcon(fg)) lastRealPkg = fg
@@ -665,7 +858,7 @@ class BlockerService : AccessibilityService() {
             GuardLog.add("ALLOW", fg, why)
             val inBreak = Prefs.breakLeftMs(this) > 0L
             if (!inBreak) checkShortVideo(fg)
-            checkWebsite(fg, inBreak)
+            if (!checkScreen(fg)) checkWebsite(fg, inBreak)
         }
     }
 
