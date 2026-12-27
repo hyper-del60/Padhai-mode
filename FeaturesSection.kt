@@ -53,16 +53,13 @@ fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) 
         FeatureRow("Block Instagram Reels", "Best-effort: pressing Back when the Reels screen opens in Instagram. May stop working after app updates.",
             { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
     }
-    FolderCard("Pomodoro & Sound", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
+    FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
         FeatureRow("Alert when focus / break changes", "A notification with sound and vibration at every Pomodoro change.",
             { Prefs.feature(ctx, "chime", true) }, { Prefs.setFeature(ctx, "chime", it) })
         FeatureRow("Break tips", "Eyes rest, water, stretch ideas in the break alert.",
             { Prefs.feature(ctx, "tips", true) }, { Prefs.setFeature(ctx, "tips", it) })
         FeatureRow("Long break every 4 rounds", "After 4 focus rounds the break is longer (15 min or more).",
             { Prefs.feature(ctx, "longbreak", false) }, { Prefs.setFeature(ctx, "longbreak", it) })
-        FeatureRow("Tick sound in breaks", "A soft tick every second while a Pomodoro break runs (media volume).",
-            { Prefs.tickSound(ctx) }, { Prefs.setTickSound(ctx, it) })
-        NoiseRow()
     }
     FolderCard("Focus & alerts", "$focus of 3 on") {
         DndRow()
@@ -176,24 +173,6 @@ private fun DndRow() {
             }
         }
         NexoSwitch(checked = on, onChange = { on = it; Prefs.setFeature(ctx, "dnd", it) })
-    }
-}
-
-/** Focus sound ke naam; index hi Prefs.noiseMode hai. */
-val FocusSoundNames = listOf("Off", "Brown noise", "White noise", "Singing bowl", "Alpha binaural")
-
-@Composable
-private fun NoiseRow() {
-    val ctx = LocalContext.current
-    var m by remember { mutableStateOf(Prefs.noiseMode(ctx)) }
-    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Focus sound", fontWeight = FontWeight.Medium)
-            Text("Plays during focus time only (media volume). Tap to change.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        TextButton(onClick = { m = (m + 1) % FocusSoundNames.size; Prefs.setNoiseMode(ctx, m) }) {
-            Text(FocusSoundNames.getOrElse(m) { "Off" })
-        }
     }
 }
 

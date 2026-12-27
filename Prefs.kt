@@ -18,7 +18,6 @@ object Prefs {
     private const val KEY_EM_PKG = "emergency_pkg"
     private const val KEY_EM_UNTIL = "emergency_until"
     private const val KEY_EM_USED = "emergency_used"
-    private const val KEY_TICK = "tick_sound"
     private const val KEY_BLOCK_NEW = "block_new_installs"
     private const val KEY_POMO = "pomo_mode" // 0 = off, 1 = 25+5, 3 = 25+2 min
     private const val KEY_START_ELAPSED = "start_elapsed"
@@ -88,13 +87,6 @@ object Prefs {
     /** Current session kab shuru hua (wall clock ms); 0 = pata nahi. */
     fun sessionStartMs(c: Context): Long = readLog(c).lastOrNull()?.get(0) ?: 0L
 
-    /** Pomodoro break me tik-tik awaaz (default: band). */
-    fun tickSound(c: Context): Boolean = sp(c).getBoolean(KEY_TICK, false)
-
-    fun setTickSound(c: Context, v: Boolean) {
-        sp(c).edit().putBoolean(KEY_TICK, v).apply()
-    }
-
     /** Session ke baad install hue naye apps block karne hain ya nahi (default: haan). */
     fun blockNewInstalls(c: Context): Boolean = sp(c).getBoolean(KEY_BLOCK_NEW, true)
 
@@ -130,7 +122,7 @@ object Prefs {
         return false to focus
     }
 
-    fun noiseMode(c: Context): Int = sp(c).getInt("noise_mode", 0)
+    fun noiseMode(c: Context): Int = sp(c).getInt("noise_mode", 0).let { if (it == 3 || it == 4) it else 0 }
 
     fun setNoiseMode(c: Context, m: Int) {
         sp(c).edit().putInt("noise_mode", m).apply()

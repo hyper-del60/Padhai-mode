@@ -13,7 +13,6 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
-import android.media.SoundPool
 import android.graphics.Rect
 import android.os.PowerManager
 import android.accessibilityservice.AccessibilityService
@@ -78,9 +77,6 @@ class BlockerService : AccessibilityService() {
         instance = null
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(fastTicker)
-        handler.removeCallbacks(tickTicker)
-        pool?.release()
-        pool = null
         stopNoise()
         super.onDestroy()
     }
@@ -118,8 +114,6 @@ class BlockerService : AccessibilityService() {
         handler.post(ticker)
         handler.removeCallbacks(fastTicker)
         handler.post(fastTicker)
-        handler.removeCallbacks(tickTicker)
-        handler.post(tickTicker)
         Schedule.setAlarms(this)
         rebuildAlwaysAllowed()
         if (Prefs.isActive(this)) KeepAliveService.start(this)
@@ -292,7 +286,7 @@ class BlockerService : AccessibilityService() {
         val mode = Prefs.noiseMode(this)
         if (mode == 0 && noiseTrack == null) return
         try {
-            val want = mode > 0 && mode < FocusSoundNames.size && Prefs.isActive(this) && Prefs.breakLeftMs(this) == 0L &&
+            val want = (mode == 3 || mode == 4) && Prefs.isActive(this) && Prefs.breakLeftMs(this) == 0L &&
                 getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL
             if (!want || mode != noisePcmMode) stopNoise()
             if (!want) return
@@ -446,62 +440,6 @@ class BlockerService : AccessibilityService() {
             GuardLog.add("ALLOW", fg, why)
             if (Prefs.breakLeftMs(this) == 0L) checkShortVideo(fg)
         }
-    }
-
-    // ---- Pomodoro break me tik-tik (option on ho to, aur screen on ho tab) ----
-    private var pool: SoundPool? = null
-    private var tickId = 0
-    private var tickReady = false
-
-    private val tickTicker = object : Runnable {
-        override fun run() {
-            val on = Prefs.tickSound(this@BlockerService) && Prefs.breakLeftMs(this@BlockerService) > 0L &&
-                getSystemService(PowerManager::class.java).isInteractive
-            if (on) playTick()
-            handler.postDelayed(this, if (on) 1000L else 3000L)
-        }
-    }
-
-    private fun playTick() {
-        try {
-            if (pool == null) {
-                val f = java.io.File(cacheDir, "tick.wav")
-                if (!f.exists()) f.writeBytes(makeTickWav())
-                val sp = SoundPool.Builder().setMaxStreams(2)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    ).build()
-                sp.setOnLoadCompleteListener { _, _, status -> tickReady = status == 0 }
-                tickId = sp.load(f.absolutePath, 1)
-                pool = sp
-            }
-            if (tickReady) pool?.play(tickId, 1f, 1f, 1, 0, 1f)
-        } catch (_: Exception) {
-        }
-    }
-
-    /** 60 ms ki chhoti "tik" awaaz khud banata hai (koi audio file nahi chahiye). */
-    private fun makeTickWav(): ByteArray {
-        val rate = 22050
-        val n = rate * 60 / 1000
-        val pcm = ByteArray(n * 2)
-        val rnd = java.util.Random(1)
-        for (i in 0 until n) {
-            val t = i / rate.toDouble()
-            val v = (Math.sin(2 * Math.PI * 2200 * t) * 0.7 + (rnd.nextDouble() - 0.5) * 0.6) * Math.exp(-t / 0.006)
-            val s = (v * 28000).toInt().coerceIn(-32768, 32767)
-            pcm[2 * i] = (s and 0xff).toByte()
-            pcm[2 * i + 1] = ((s shr 8) and 0xff).toByte()
-        }
-        val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        h.put("RIFF".toByteArray()); h.putInt(36 + pcm.size); h.put("WAVE".toByteArray())
-        h.put("fmt ".toByteArray()); h.putInt(16); h.putShort(1); h.putShort(1)
-        h.putInt(rate); h.putInt(rate * 2); h.putShort(2); h.putShort(16)
-        h.put("data".toByteArray()); h.putInt(pcm.size)
-        return h.array() + pcm
     }
 
     /** Sidebar se khuli floating window par focus nahi hota (Back launcher ko jata hai): pehle uspar tap karke focus lo, phir Back + Home. */
@@ -665,10 +603,8 @@ class BlockerService : AccessibilityService() {
 // ---- Focus sound ki awaazein. Sab code se banti hain, koi audio file nahi chahiye. ----
 private const val FOCUS_RATE = 22050
 
-/** Stereo 16-bit awaaz jo bina jhatke ke loop hoti hai. 1 = brown, 2 = white, 3 = singing bowl, 4 = alpha binaural. */
+/** Stereo 16-bit awaaz jo bina jhatke ke loop hoti hai. 3 = singing bowl, 4 = alpha binaural. */
 fun makeFocusSound(mode: Int): ShortArray = when (mode) {
-    1 -> toStereo(noiseLoop(brown = true))
-    2 -> toStereo(noiseLoop(brown = false))
     3 -> toStereo(bowlLoop())
     // Bayen kaan me 200 Hz, dayen me 210 Hz: farq 10 Hz (alpha). Earphones zaroori hain.
     else -> toStereo(toneLoop(200.0), toneLoop(210.0))
@@ -689,34 +625,6 @@ private fun level(f: DoubleArray, peak: Double): DoubleArray {
     for (v in f) top = maxOf(top, Math.abs(v))
     if (top > 0.0) for (i in f.indices) f[i] *= peak / top
     return f
-}
-
-/** 8 second ka noise; end ko shuru me barabar power se milaya hai, taaki loop par awaaz na dabe. */
-private fun noiseLoop(brown: Boolean): DoubleArray {
-    val len = FOCUS_RATE * 8
-    val fade = FOCUS_RATE / 2
-    val rnd = java.util.Random(7)
-    val f = DoubleArray(len + fade)
-    var low = 0.0
-    var prevLow = 0.0
-    var high = 0.0
-    for (i in f.indices) {
-        val w = rnd.nextDouble() * 2 - 1
-        if (brown) {
-            low = (low + 0.035 * w) / 1.035
-            // Bahut neeche wali (sunai na dene wali) frequency hatao.
-            high = 0.99 * (high + low - prevLow)
-            prevLow = low
-            f[i] = high
-        } else {
-            f[i] = w
-        }
-    }
-    for (i in 0 until fade) {
-        val a = i / fade.toDouble() * Math.PI / 2
-        f[i] = f[i] * Math.sin(a) + f[len + i] * Math.cos(a)
-    }
-    return level(f.copyOf(len), if (brown) 0.95 else 0.35)
 }
 
 /** Tibetan singing bowl jaisi goonj: har 10 second me ek chot, thodi alag frequency se "wah-wah" lehar. */
