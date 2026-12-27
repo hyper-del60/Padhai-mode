@@ -143,6 +143,15 @@ class BlockerService : AccessibilityService() {
     /** Ek app ka faisla: (block karna hai?, wajah). Event aur windows-poll dono yahi use karte hain. */
     private fun verdict(pkg: String): Pair<Boolean, String> {
         if (pkg == packageName) return false to "Nexo khud"
+        // Bedtime: sirf zaroori apps (phone, clock, launcher, keyboard); study apps bhi band.
+        if (Prefs.isBedtime(this)) {
+            if (Prefs.isStrict(this) && pkg in escapeApps) return true to "bedtime strict: Settings/Store jaisa app"
+            if (pkg == Prefs.emergencyPkg(this)) return false to "emergency app"
+            if (pkg !in alwaysAllowed && SystemClock.elapsedRealtime() - lastRebuildAt > 3000L) rebuildAlwaysAllowed()
+            if (pkg in alwaysAllowed || pkg in clockPkgs || isCurrentKeyboard(pkg)) return false to "bedtime: zaroori app (phone/clock/launcher)"
+            if (!hasLauncherIcon(pkg)) return false to "helper window (launcher icon nahi)"
+            return true to "bedtime: sirf zaroori apps"
+        }
         if (Prefs.isStrict(this) && pkg in escapeApps) return true to "strict: Settings/Store jaisa app"
         // Session shuru hone ke baad install hua naya app (break me bhi) nahi chalega.
         if (Prefs.blockNewInstalls(this) && pkg !in alwaysAllowed && hasLauncherIcon(pkg) && isNewInstall(pkg)) {
@@ -174,6 +183,21 @@ class BlockerService : AccessibilityService() {
             ) enforce(p, "pomodoro break khatam", null)
         }
         wasBreak = inBreak
+    }
+
+    /** Alarm/Clock app ke package (bedtime me bhi khule rehne chahiye). */
+    private val clockPkgs: Set<String> by lazy {
+        val set = mutableSetOf(
+            "com.android.deskclock", "com.google.android.deskclock", "com.coloros.alarmclock", "com.oplus.alarmclock",
+            "com.oneplus.deskclock", "com.sec.android.app.clockpackage", "com.realme.alarmclock", "com.oppo.alarmclock"
+        )
+        try {
+            for (a in listOf(android.provider.AlarmClock.ACTION_SHOW_ALARMS, android.provider.AlarmClock.ACTION_SET_ALARM)) {
+                packageManager.queryIntentActivities(android.content.Intent(a), 0).forEach { set += it.activityInfo.packageName }
+            }
+        } catch (_: Exception) {
+        }
+        set
     }
 
     private fun isNewInstall(pkg: String): Boolean {

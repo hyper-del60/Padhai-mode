@@ -150,8 +150,8 @@ class KeepAliveService : Service() {
                     )
                     .setWhen(now + left)
             } else {
-                b.setContentTitle(if (phase != null && phase.first) "Break time" else if (phase != null) "Focus time" else "Nexo is running")
-                    .setContentText("Session ends at " + clock(ctx, now + remaining))
+                b.setContentTitle(if (phase != null && phase.first) "Break time" else if (phase != null) "Focus time" else if (Prefs.isBedtime(ctx)) "Bedtime mode" else "Nexo is running")
+                    .setContentText((if (Prefs.isBedtime(ctx)) "Phone locked until " else "Session ends at ") + clock(ctx, now + remaining))
                     .setWhen(now + remaining)
             }
             return b.build()

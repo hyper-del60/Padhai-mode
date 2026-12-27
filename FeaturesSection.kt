@@ -69,7 +69,10 @@ fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) 
             { Prefs.feature(ctx, "presets", true) }, { Prefs.setFeature(ctx, "presets", it) })
     }
     }
-    if (tab == 2) AutoTimerCard()
+    if (tab == 2) {
+        AutoTimerCard()
+        BedtimeCard()
+    }
     if (tab == 3) {
         if (Prefs.feature(ctx, "history", true)) HistoryCard()
         if (Prefs.feature(ctx, "tempt", true)) TemptationCard()

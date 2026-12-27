@@ -17,6 +17,8 @@ data class Slot(val on: Boolean, val hour: Int, val minute: Int, val duration: I
 /** Do auto timer: tay time par session roz khud shuru hota hai. */
 object Schedule {
     const val COUNT = 4
+    /** Bedtime mode ka alag slot (index 4): padhai wale timers ke saath nahi dikhta. */
+    const val BED = 4
 
     private fun sp(c: Context) =
         c.applicationContext.getSharedPreferences("padhai_schedule", Context.MODE_PRIVATE)
@@ -24,8 +26,8 @@ object Schedule {
     fun get(c: Context, i: Int): Slot {
         val s = sp(c)
         return Slot(
-            s.getBoolean("on$i", false), s.getInt("h$i", listOf(6, 18, 12, 21)[i % 4]),
-            s.getInt("m$i", 0), s.getInt("d$i", 60), s.getBoolean("s$i", false), s.getInt("p$i", 0), s.getInt("dy$i", 127), s.getLong("sk$i", 0L)
+            s.getBoolean("on$i", false), s.getInt("h$i", (if (i == BED) 23 else listOf(6, 18, 12, 21)[i % 4])),
+            s.getInt("m$i", 0), s.getInt("d$i", if (i == BED) 480 else 60), s.getBoolean("s$i", i == BED), s.getInt("p$i", 0), s.getInt("dy$i", 127), s.getLong("sk$i", 0L)
         )
     }
 
@@ -78,7 +80,7 @@ object Schedule {
     @Synchronized
     fun runDue(c: Context) {
         val now = System.currentTimeMillis()
-        for (i in 0 until COUNT) {
+        for (i in 0..BED) {
             val slot = get(c, i)
             if (!slot.on) continue
             val start = current(slot, now) ?: continue
@@ -86,7 +88,7 @@ object Schedule {
             sp(c).edit().putLong("last$i", start).apply()
             val end = start + slot.duration * 60_000L
             if (end - now < 60_000L) continue
-            val fresh = Prefs.startUntil(c, end, slot.strict, slot.pomo)
+            val fresh = Prefs.startUntil(c, end, slot.strict, slot.pomo, i == BED)
             KeepAliveService.start(c)
             KeepAliveService.refresh(c)
             if (fresh) {
@@ -114,8 +116,8 @@ object Schedule {
                 3,
                 Notification.Builder(c, "padhai_auto")
                     .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
-                    .setContentTitle("Timer ${i + 1} started")
-                    .setContentText("Study mode until $until$pomo$strict")
+                    .setContentTitle(if (i == BED) "Bedtime mode started" else "Timer ${i + 1} started")
+                    .setContentText((if (i == BED) "Phone locked until " else "Study mode until ") + until + pomo + strict)
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
@@ -128,7 +130,7 @@ object Schedule {
         val am = c.getSystemService(AlarmManager::class.java)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val show = PendingIntent.getActivity(c, 9, Intent(c, MainActivity::class.java), flags)
-        for (i in 0 until COUNT) {
+        for (i in 0..BED) {
             val pi = PendingIntent.getBroadcast(c, 10 + i, Intent(c, ScheduleReceiver::class.java), flags)
             am.cancel(pi)
             val slot = get(c, i)

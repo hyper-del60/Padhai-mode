@@ -19,6 +19,7 @@ object Prefs {
     private const val KEY_EM_UNTIL = "emergency_until"
     private const val KEY_EM_USED = "emergency_used"
     private const val KEY_BLOCK_NEW = "block_new_installs"
+    private const val KEY_BED = "bedtime_session"
     private const val KEY_POMO = "pomo_mode" // 0 = off, 1 = 25+5, 3 = 25+2 min
     private const val KEY_START_ELAPSED = "start_elapsed"
     private const val MAX_MINUTES = 180
@@ -58,6 +59,7 @@ object Prefs {
             .putBoolean(KEY_STRICT, strict)
             .putInt(KEY_BLOCKED, 0)
             .putBoolean(KEY_EM_USED, false)
+            .putBoolean(KEY_BED, false)
             .putInt(KEY_POMO, pomodoro)
             .putLong(KEY_START_ELAPSED, SystemClock.elapsedRealtime())
             .putString(KEY_LOG, encodeLog(log))
@@ -65,24 +67,31 @@ object Prefs {
     }
 
     /** Auto timer: session ko end tak chalao; chal raha ho to sirf aage badhao. true = naya session. */
-    fun startUntil(c: Context, end: Long, strict: Boolean, pomodoro: Int = 0): Boolean {
+    fun startUntil(c: Context, end: Long, strict: Boolean, pomodoro: Int = 0, bedtime: Boolean = false): Boolean {
         val now = System.currentTimeMillis()
         val left = remainingMs(c)
         val fresh = left == 0L
         val duration = maxOf(end - now, left)
         val log = readLog(c)
-        if (fresh) log.add(longArrayOf(now, now + duration))
-        else if (log.isNotEmpty()) log[log.size - 1][1] = now + duration
+        // Bedtime padhai ka time nahi hai: log/stats/streak me nahi ginte.
+        if (!bedtime) {
+            if (fresh) log.add(longArrayOf(now, now + duration))
+            else if (log.isNotEmpty()) log[log.size - 1][1] = now + duration
+        }
         val edit = sp(c).edit()
             .putLong(KEY_END, now + duration)
             .putLong(KEY_END_ELAPSED, SystemClock.elapsedRealtime() + duration)
             .putInt(KEY_BOOT, bootCount(c))
             .putBoolean(KEY_STRICT, strict || (!fresh && isStrict(c)))
             .putString(KEY_LOG, encodeLog(log))
-        if (fresh) edit.putInt(KEY_BLOCKED, 0).putBoolean(KEY_EM_USED, false).putInt(KEY_POMO, pomodoro).putLong(KEY_START_ELAPSED, SystemClock.elapsedRealtime())
+        if (fresh) edit.putInt(KEY_BLOCKED, 0).putBoolean(KEY_EM_USED, false).putInt(KEY_POMO, pomodoro).putLong(KEY_START_ELAPSED, SystemClock.elapsedRealtime()).putBoolean(KEY_BED, bedtime)
+        else if (bedtime) edit.putBoolean(KEY_BED, true)
         edit.apply()
         return fresh
     }
+
+    /** Abhi Bedtime mode ka session chal raha hai? */
+    fun isBedtime(c: Context): Boolean = isActive(c) && sp(c).getBoolean(KEY_BED, false)
 
     /** Current session kab shuru hua (wall clock ms); 0 = pata nahi. */
     fun sessionStartMs(c: Context): Long = readLog(c).lastOrNull()?.get(0) ?: 0L
@@ -328,6 +337,6 @@ object Prefs {
         } else {
             end - System.currentTimeMillis()
         }
-        return left.coerceIn(0L, MAX_MINUTES * 60_000L)
+        return left.coerceIn(0L, 12 * 3_600_000L) // Bedtime 12 ghante tak ho sakta hai
     }
 }
