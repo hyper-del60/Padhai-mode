@@ -10,7 +10,9 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import android.view.accessibility.AccessibilityWindowInfo
 import android.media.AudioAttributes
-import android.media.SoundPool
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.graphics.Rect
 import android.os.PowerManager
 import android.accessibilityservice.AccessibilityService
@@ -24,6 +26,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 
@@ -75,11 +78,7 @@ class BlockerService : AccessibilityService() {
         instance = null
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(fastTicker)
-        handler.removeCallbacks(tickTicker)
-        pool?.release()
-        pool = null
-        noisePool?.release()
-        noisePool = null
+        stopNoise()
         super.onDestroy()
     }
 
@@ -116,8 +115,6 @@ class BlockerService : AccessibilityService() {
         handler.post(ticker)
         handler.removeCallbacks(fastTicker)
         handler.post(fastTicker)
-        handler.removeCallbacks(tickTicker)
-        handler.post(tickTicker)
         Schedule.setAlarms(this)
         rebuildAlwaysAllowed()
         if (Prefs.isActive(this)) KeepAliveService.start(this)
@@ -147,6 +144,15 @@ class BlockerService : AccessibilityService() {
     /** Ek app ka faisla: (block karna hai?, wajah). Event aur windows-poll dono yahi use karte hain. */
     private fun verdict(pkg: String): Pair<Boolean, String> {
         if (pkg == packageName) return false to "Nexo khud"
+        // Bedtime: sirf zaroori apps (phone, clock, launcher, keyboard); study apps bhi band.
+        if (Prefs.isBedtime(this)) {
+            if (Prefs.isStrict(this) && pkg in escapeApps) return true to "bedtime strict: Settings/Store jaisa app"
+            if (pkg == Prefs.emergencyPkg(this)) return false to "emergency app"
+            if (pkg !in alwaysAllowed && SystemClock.elapsedRealtime() - lastRebuildAt > 3000L) rebuildAlwaysAllowed()
+            if (pkg in alwaysAllowed || pkg in clockPkgs || isCurrentKeyboard(pkg)) return false to "bedtime: zaroori app (phone/clock/launcher)"
+            if (!hasLauncherIcon(pkg)) return false to "helper window (launcher icon nahi)"
+            return true to "bedtime: sirf zaroori apps"
+        }
         if (Prefs.isStrict(this) && pkg in escapeApps) return true to "strict: Settings/Store jaisa app"
         // Session shuru hone ke baad install hua naya app (break me bhi) nahi chalega.
         if (Prefs.blockNewInstalls(this) && pkg !in alwaysAllowed && hasLauncherIcon(pkg) && isNewInstall(pkg)) {
@@ -178,6 +184,21 @@ class BlockerService : AccessibilityService() {
             ) enforce(p, "pomodoro break khatam", null)
         }
         wasBreak = inBreak
+    }
+
+    /** Alarm/Clock app ke package (bedtime me bhi khule rehne chahiye). */
+    private val clockPkgs: Set<String> by lazy {
+        val set = mutableSetOf(
+            "com.android.deskclock", "com.google.android.deskclock", "com.coloros.alarmclock", "com.oplus.alarmclock",
+            "com.oneplus.deskclock", "com.sec.android.app.clockpackage", "com.realme.alarmclock", "com.oppo.alarmclock"
+        )
+        try {
+            for (a in listOf(android.provider.AlarmClock.ACTION_SHOW_ALARMS, android.provider.AlarmClock.ACTION_SET_ALARM)) {
+                packageManager.queryIntentActivities(android.content.Intent(a), 0).forEach { set += it.activityInfo.packageName }
+            }
+        } catch (_: Exception) {
+        }
+        set
     }
 
     private fun isNewInstall(pkg: String): Boolean {
@@ -280,78 +301,278 @@ class BlockerService : AccessibilityService() {
         }
     }
 
-    // ---- Focus sound: brown/white noise, sirf focus me aur screen on ho tab ----
-    private var noisePool: SoundPool? = null
-    private var noiseId = 0
-    private var noiseReady = false
-    private var noiseStream = 0
-    private var noiseMode = 0
+    // ---- Focus sound: sirf focus time me (screen band ho tab bhi), phone call ke dauran band ----
+    private var noiseTrack: AudioTrack? = null
+    private var noisePcm: ShortArray? = null
+    private var noisePcmMode = 0
+    private var noiseBuilding = false
 
     private fun syncNoise() {
         val mode = Prefs.noiseMode(this)
-        if (mode == 0 && noiseStream == 0) return
-        val want = mode != 0 && Prefs.isActive(this) && Prefs.breakLeftMs(this) == 0L &&
-            getSystemService(PowerManager::class.java).isInteractive
+        if (mode == 0 && noiseTrack == null) return
         try {
-            if (!want) {
-                if (noiseStream != 0) noisePool?.stop(noiseStream)
-                noiseStream = 0
+            val want = (mode == 3 || mode == 4) && Prefs.isActive(this) && Prefs.breakLeftMs(this) == 0L &&
+                getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL
+            if (!want || mode != noisePcmMode) stopNoise()
+            if (!want) return
+            if (mode != noisePcmMode) {
+                // Awaaz banane me thoda time lagta hai, isliye alag thread par.
+                if (noiseBuilding) return
+                noiseBuilding = true
+                Thread {
+                    val pcm = try { makeFocusSound(mode) } catch (e: Throwable) { null }
+                    handler.post {
+                        noisePcm = pcm
+                        noisePcmMode = if (pcm != null) mode else 0
+                        noiseBuilding = false
+                    }
+                }.start()
                 return
             }
-            if (noisePool == null || noiseMode != mode) {
-                noisePool?.release()
-                noiseReady = false
-                noiseStream = 0
-                val f = java.io.File(cacheDir, "noise$mode.wav")
-                if (!f.exists()) f.writeBytes(makeNoiseWav(mode))
-                val sp = SoundPool.Builder().setMaxStreams(1)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
-                    ).build()
-                sp.setOnLoadCompleteListener { _, _, st -> noiseReady = st == 0 }
-                noiseId = sp.load(f.absolutePath, 1)
-                noisePool = sp
-                noiseMode = mode
-            }
-            if (noiseReady && noiseStream == 0) noiseStream = noisePool!!.play(noiseId, 0.5f, 0.5f, 1, -1, 1f)
+            val pcm = noisePcm ?: return
+            if (noiseTrack == null) noiseTrack = startLoop(pcm)
         } catch (_: Exception) {
         }
     }
 
-    /** 4 second ka noise, end ko shuru me milakar taaki loop me "tak" na ho. mode 1 = brown, 2 = white. */
-    private fun makeNoiseWav(mode: Int): ByteArray {
-        val rate = 22050
-        val n = rate * 4
-        val x = rate / 4
-        val rnd = java.util.Random(7)
-        val f = DoubleArray(n)
-        var last = 0.0
-        for (i in 0 until n) {
-            val w = rnd.nextDouble() * 2 - 1
-            if (mode == 1) { last = (last + 0.02 * w) / 1.02; f[i] = last * 6 } else f[i] = w * 0.35
+    /** Poori awaaz ek baar memory me daal kar bina gap ke loop chalati hai. */
+    private fun startLoop(pcm: ShortArray): AudioTrack {
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(FOCUS_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(pcm.size * 2)
+            .build()
+        try {
+            track.write(pcm, 0, pcm.size)
+            track.setLoopPoints(0, pcm.size / 2, -1)
+            track.setVolume(0.5f)
+            track.play()
+        } catch (e: Exception) {
+            track.release()
+            throw e
         }
-        for (i in 0 until x) {
-            val t = i / x.toDouble()
-            f[i] = f[i] * t + f[n - x + i] * (1 - t)
+        return track
+    }
+
+    private fun stopNoise() {
+        val track = noiseTrack ?: return
+        noiseTrack = null
+        try {
+            track.stop()
+        } catch (_: Exception) {
         }
-        val len = n - x
-        val pcm = ByteArray(len * 2)
-        for (i in 0 until len) {
-            val s = (f[i] * 30000).toInt().coerceIn(-32768, 32767)
-            pcm[2 * i] = (s and 0xff).toByte()
-            pcm[2 * i + 1] = ((s shr 8) and 0xff).toByte()
-        }
-        val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        h.put("RIFF".toByteArray()); h.putInt(36 + pcm.size); h.put("WAVE".toByteArray())
-        h.put("fmt ".toByteArray()); h.putInt(16); h.putShort(1); h.putShort(1)
-        h.putInt(rate); h.putInt(rate * 2); h.putShort(2); h.putShort(16)
-        h.put("data".toByteArray()); h.putInt(pcm.size)
-        return h.array() + pcm
+        track.release()
     }
 
     // ---- Allowed YouTube/Instagram ke andar Shorts/Reels screen pakadna (best-effort: app ke view id par nirbhar) ----
     private var lastShortAt = 0L
+
+    // ---- Website block: browser ke address bar se site padhna (focus time me) ----
+    private var lastWebCheckAt = 0L
+    private var lastWebBlockAt = 0L
+    private var lastWebHost = ""
+
+    /** "YouTube and social media" switch in sites ko band karta hai. */
+    private val distractingSites = listOf(
+        "youtube.com", "youtu.be", "instagram.com", "facebook.com", "snapchat.com", "x.com", "twitter.com",
+        "reddit.com", "netflix.com", "hotstar.com", "jiohotstar.com", "primevideo.com", "mxplayer.in"
+    )
+
+    /** Pehle se add ki hui adult sites (user ko kuch likhna nahi padta). */
+    private val adultSites = listOf(
+        "redtube.com", "youporn.com", "spankbang.com", "brazzers.com", "chaturbate.com", "stripchat.com",
+        "onlyfans.com", "eporner.com", "beeg.com", "youjizz.com", "tube8.com", "bangbros.com", "tnaflix.com",
+        "livejasmin.com", "bongacams.com", "cam4.com", "camsoda.com", "myfreecams.com", "hclips.com",
+        "drtuber.com", "nuvid.com", "motherless.com", "erome.com", "fapello.com", "fansly.com",
+        "manyvids.com", "clips4sale.com", "realitykings.com", "naughtyamerica.com", "digitalplayground.com",
+        "adultfriendfinder.com", "xtube.com", "thumbzilla.com", "keezmovies.com", "extremetube.com",
+        "spankwire.com", "sxyprn.com", "daftsex.com", "fuq.com", "tubegalore.com", "lobstertube.com",
+        "anysex.com", "hdzog.com", "vjav.com", "jable.tv", "supjav.com", "hanime.tv"
+    )
+    /** Site ke naam me ye shabd ho to bhi adult (nayi ya copy sites ke liye). */
+    private val adultWords = listOf(
+        "porn", "xxx", "xvideo", "xnxx", "xhamster", "hentai", "sexvideo", "desisex", "indiansex", "freesex",
+        "sextube", "sexstor", "antarvasna", "kamababa", "fsiblog", "missav", "javhd"
+    )
+    private val adultTitle = Regex(
+        "\\b(pornhub|xvideos|xnxx|xhamster|redtube|youporn|spankbang|brazzers|chaturbate|stripchat|hentai|xxx|porn videos?|sex videos?)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun isAdult(host: String): Boolean =
+        inList(host, adultSites) || adultWords.any { it in host } ||
+            host.substringAfterLast('.') in listOf("xxx", "porn", "sex", "adult")
+
+    /** Browser package -> uske address bar ke view id. */
+    private val urlBarIds: Map<String, List<String>> = mapOf(
+        "com.android.chrome" to listOf("url_bar"),
+        "com.chrome.beta" to listOf("url_bar"),
+        "com.brave.browser" to listOf("url_bar"),
+        "com.microsoft.emmx" to listOf("url_bar"),
+        "com.sec.android.app.sbrowser" to listOf("location_bar_edit_text"),
+        "org.mozilla.firefox" to listOf("mozac_browser_toolbar_url_view", "url_bar_title"),
+        "com.opera.browser" to listOf("url_field"),
+        "com.duckduckgo.mobile.android" to listOf("omnibarTextInput")
+    )
+
+    /** Realme/Oppo ke apne "Browser" app: inke address bar ka id pakka pata nahi, isliye scan karte hain. */
+    private val phoneBrowsers = setOf("com.heytap.browser", "com.coloros.browser", "com.nearme.browser", "com.oppo.browser")
+    private var browsers: Set<String> = emptySet()
+    private var browsersAt = 0L
+    private var lastWebDebugAt = 0L
+
+    private fun isBrowser(pkg: String): Boolean {
+        if (pkg in urlBarIds || pkg in phoneBrowsers) return true
+        val now = SystemClock.elapsedRealtime()
+        if (browsersAt == 0L || now - browsersAt > 60_000L) {
+            browsersAt = now
+            browsers = try {
+                packageManager.queryIntentActivities(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://example.com"))
+                        .addCategory(Intent.CATEGORY_BROWSABLE),
+                    PackageManager.MATCH_ALL
+                ).map { it.activityInfo.packageName }.toSet()
+            } catch (_: Exception) {
+                emptySet()
+            }
+        }
+        return pkg in browsers
+    }
+
+    /** Toolbar wale address node, webpage ka title, aur log ke liye dikhe hue text. */
+    private class Page(val bars: List<AccessibilityNodeInfo>, val title: String, val seen: List<String>)
+
+    private fun scanPage(root: AccessibilityNodeInfo): Page {
+        val height = resources.displayMetrics.heightPixels
+        val hints = listOf("url", "address", "addr", "omni", "location", "search")
+        val bars = ArrayList<AccessibilityNodeInfo>()
+        val seen = ArrayList<String>()
+        var title = ""
+        val queue = ArrayList<AccessibilityNodeInfo>()
+        queue.add(root)
+        val r = Rect()
+        var i = 0
+        while (i < queue.size && i < 400) {
+            val n = queue[i++]
+            // Webpage ke andar nahi jaate: wahan likhe site ke naam se block na ho.
+            if (n.className?.toString()?.contains("WebView") == true) {
+                if (title.isEmpty()) title = (n.text ?: n.contentDescription)?.toString() ?: ""
+                continue
+            }
+            val text = n.text?.toString() ?: ""
+            n.getBoundsInScreen(r)
+            // Address bar screen ke sabse upar ya sabse neeche hota hai.
+            if (text.isNotEmpty() && n.isVisibleToUser && (r.centerY() < height * 0.18 || r.centerY() > height * 0.85)) {
+                val id = n.viewIdResourceName?.substringAfter('/') ?: ""
+                seen.add("$id=${text.take(30)}")
+                if (hints.any { id.contains(it, true) }) bars.add(n)
+            }
+            for (c in 0 until n.childCount) n.getChild(c)?.let { queue.add(it) }
+        }
+        return Page(bars, title, seen)
+    }
+
+    /** Address ki jagah sirf page ka naam dikhe to: "... - YouTube" me "youtube.com" pakdo. */
+    private fun siteInTitle(title: String, sites: List<String>): String? = sites.firstOrNull {
+        val name = it.substringBefore('.')
+        name.length >= 4 && Regex("\\b" + Regex.escape(name) + "\\b", RegexOption.IGNORE_CASE).containsMatchIn(title)
+    }
+
+    /** "https://www.youtube.com/watch" -> "youtube.com". Khali bar ya search ke shabd ho to null. */
+    private fun siteHost(text: String): String? {
+        val t = text.replace(Regex("\\p{Cf}"), "").trim().lowercase()
+        if (t.isEmpty() || t.any { it.isWhitespace() }) return null
+        val host = t.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+            .substringAfterLast('@').substringBefore(':').removePrefix("www.").trimEnd('.')
+        return if ('.' in host) host else null
+    }
+
+    /** Settings me likhi list (block ya allow). Sirf "youtube" likha ho to "youtube.com" maante hain. */
+    private fun webSites(allowOnly: Boolean): List<String> =
+        (getSharedPreferences("padhai_prefs", MODE_PRIVATE)
+            .getString(if (allowOnly) "web_allow_list" else "web_block_list", "") ?: "")
+            .split('\n', ',', ' ')
+            .filter { it.isNotBlank() }
+            .mapNotNull { siteHost(if ('.' in it) it else "$it.com") }
+
+    private fun inList(host: String, sites: List<String>): Boolean =
+        sites.any { host == it || host.endsWith(".$it") }
+
+    private fun checkWebsite(pkg: String, inBreak: Boolean) {
+        val webOn = Prefs.feature(this, "web", false)
+        val adultOn = Prefs.feature(this, "web_adult", true)
+        if (!webOn && !adultOn) return
+        val now = SystemClock.elapsedRealtime()
+        // Block karne ke baad page badalne ka thoda time do.
+        if (now - lastWebCheckAt < 400L || now - lastWebBlockAt < 1500L) return
+        if (!isBrowser(pkg)) return
+        lastWebCheckAt = now
+        val root = try { rootInActiveWindow } catch (e: Exception) { null } ?: return
+        if (root.packageName?.toString() != pkg) return
+        val bar = urlBarIds[pkg]?.firstNotNullOfOrNull { root.findAccessibilityNodeInfosByViewId("$pkg:id/$it").firstOrNull() }
+        if (bar?.isFocused == true) return // abhi type ho raha hai
+        var found = bar?.text?.toString()?.let { siteHost(it) }
+        var title = ""
+        if (found == null) {
+            val page = scanPage(root)
+            if (page.bars.any { it.isFocused }) return
+            found = page.bars.firstNotNullOfOrNull { n -> siteHost(n.text?.toString() ?: "") }
+            if (found == null && pkg !in urlBarIds) {
+                title = page.title
+                if (now - lastWebDebugAt > 15_000L) {
+                    lastWebDebugAt = now
+                    GuardLog.add("WEB", pkg, "address nahi mila; title=" + title.take(40) + "; " + page.seen.take(8).joinToString(", "))
+                }
+            }
+        }
+        val allowOnly = webOn && Prefs.feature(this, "web_allow", false)
+        val userSites = if (webOn) webSites(allowOnly) else emptyList()
+        val blockSites = if (!webOn || allowOnly) emptyList()
+        else userSites + (if (Prefs.feature(this, "web_social", true)) distractingSites else emptyList())
+        // Break me sirf adult sites band; baaki sites khul sakti hain.
+        val host: String = if (found != null) {
+            val normalBad = !inBreak && (if (allowOnly) !inList(found, userSites) else inList(found, blockSites))
+            if (!normalBad && !(adultOn && isAdult(found))) return
+            found
+        } else {
+            // Sirf naam se "allow" tay nahi ho sakta, isliye allow mode me yahan sirf adult.
+            (if (!inBreak && !allowOnly) siteInTitle(title, blockSites) else null)
+                ?: (if (adultOn && adultTitle.containsMatchIn(title)) "adult site" else null)
+                ?: return
+        }
+
+        // Usi site par turant wapas aa gaye (redirect nahi chala) to Home.
+        val again = host == lastWebHost && now - lastWebBlockAt < 4000L
+        lastWebHost = host
+        lastWebBlockAt = now
+        val safe = if (allowOnly && !inBreak) userSites.firstOrNull { !isAdult(it) }
+        else listOf("google.com", "duckduckgo.com", "bing.com").firstOrNull { !inList(it, blockSites) }
+        var moved = false
+        if (!again && safe != null) {
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://$safe"))
+                        .setPackage(pkg)
+                        // Har baar naya tab na bane.
+                        .putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, packageName)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                moved = true
+            } catch (_: Exception) {
+            }
+        }
+        if (!moved) performGlobalAction(GLOBAL_ACTION_HOME)
+        GuardLog.add("BLOCK", pkg, "website: $host")
+        Prefs.addBlocked(this)
+        Toast.makeText(this, "Website blocked: $host", Toast.LENGTH_SHORT).show()
+    }
 
     private fun checkShortVideo(pkg: String) {
         val yt = pkg == "com.google.android.youtube" && Prefs.feature(this, "shorts", false)
@@ -442,64 +663,10 @@ class BlockerService : AccessibilityService() {
             enforce(fg, why, null, snap)
         } else {
             GuardLog.add("ALLOW", fg, why)
-            if (Prefs.breakLeftMs(this) == 0L) checkShortVideo(fg)
+            val inBreak = Prefs.breakLeftMs(this) > 0L
+            if (!inBreak) checkShortVideo(fg)
+            checkWebsite(fg, inBreak)
         }
-    }
-
-    // ---- Pomodoro break me tik-tik (option on ho to, aur screen on ho tab) ----
-    private var pool: SoundPool? = null
-    private var tickId = 0
-    private var tickReady = false
-
-    private val tickTicker = object : Runnable {
-        override fun run() {
-            val on = Prefs.tickSound(this@BlockerService) && Prefs.breakLeftMs(this@BlockerService) > 0L &&
-                getSystemService(PowerManager::class.java).isInteractive
-            if (on) playTick()
-            handler.postDelayed(this, if (on) 1000L else 3000L)
-        }
-    }
-
-    private fun playTick() {
-        try {
-            if (pool == null) {
-                val f = java.io.File(cacheDir, "tick.wav")
-                if (!f.exists()) f.writeBytes(makeTickWav())
-                val sp = SoundPool.Builder().setMaxStreams(2)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    ).build()
-                sp.setOnLoadCompleteListener { _, _, status -> tickReady = status == 0 }
-                tickId = sp.load(f.absolutePath, 1)
-                pool = sp
-            }
-            if (tickReady) pool?.play(tickId, 1f, 1f, 1, 0, 1f)
-        } catch (_: Exception) {
-        }
-    }
-
-    /** 60 ms ki chhoti "tik" awaaz khud banata hai (koi audio file nahi chahiye). */
-    private fun makeTickWav(): ByteArray {
-        val rate = 22050
-        val n = rate * 60 / 1000
-        val pcm = ByteArray(n * 2)
-        val rnd = java.util.Random(1)
-        for (i in 0 until n) {
-            val t = i / rate.toDouble()
-            val v = (Math.sin(2 * Math.PI * 2200 * t) * 0.7 + (rnd.nextDouble() - 0.5) * 0.6) * Math.exp(-t / 0.006)
-            val s = (v * 28000).toInt().coerceIn(-32768, 32767)
-            pcm[2 * i] = (s and 0xff).toByte()
-            pcm[2 * i + 1] = ((s shr 8) and 0xff).toByte()
-        }
-        val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        h.put("RIFF".toByteArray()); h.putInt(36 + pcm.size); h.put("WAVE".toByteArray())
-        h.put("fmt ".toByteArray()); h.putInt(16); h.putShort(1); h.putShort(1)
-        h.putInt(rate); h.putInt(rate * 2); h.putShort(2); h.putShort(16)
-        h.put("data".toByteArray()); h.putInt(pcm.size)
-        return h.array() + pcm
     }
 
     /** Sidebar se khuli floating window par focus nahi hota (Back launcher ko jata hai): pehle uspar tap karke focus lo, phir Back + Home. */
@@ -659,3 +826,56 @@ class BlockerService : AccessibilityService() {
 
     override fun onInterrupt() {}
 }
+
+// ---- Focus sound ki awaazein. Sab code se banti hain, koi audio file nahi chahiye. ----
+private const val FOCUS_RATE = 22050
+
+/** Stereo 16-bit awaaz jo bina jhatke ke loop hoti hai. 3 = singing bowl, 4 = alpha binaural. */
+fun makeFocusSound(mode: Int): ShortArray = when (mode) {
+    3 -> toStereo(bowlLoop())
+    // Bayen kaan me 200 Hz, dayen me 210 Hz: farq 10 Hz (alpha). Earphones zaroori hain.
+    else -> toStereo(toneLoop(200.0), toneLoop(210.0))
+}
+
+private fun toStereo(left: DoubleArray, right: DoubleArray = left): ShortArray {
+    val out = ShortArray(left.size * 2)
+    for (i in left.indices) {
+        out[2 * i] = (left[i] * 32767).toInt().coerceIn(-32767, 32767).toShort()
+        out[2 * i + 1] = (right[i] * 32767).toInt().coerceIn(-32767, 32767).toShort()
+    }
+    return out
+}
+
+/** Sabse unchi value ko [peak] par le aata hai, taaki awaaz kabhi clip (kharkhar) na ho. */
+private fun level(f: DoubleArray, peak: Double): DoubleArray {
+    var top = 0.0
+    for (v in f) top = maxOf(top, Math.abs(v))
+    if (top > 0.0) for (i in f.indices) f[i] *= peak / top
+    return f
+}
+
+/** Tibetan singing bowl jaisi goonj: har 10 second me ek chot, thodi alag frequency se "wah-wah" lehar. */
+private fun bowlLoop(): DoubleArray {
+    val secs = 10
+    val out = DoubleArray(FOCUS_RATE * secs)
+    // frequency (Hz), taakat, goonj kitni der (second)
+    val partials = arrayOf(
+        doubleArrayOf(220.0, 1.0, 5.0), doubleArrayOf(220.5, 0.8, 5.0),
+        doubleArrayOf(601.0, 0.45, 3.5), doubleArrayOf(602.0, 0.3, 3.5),
+        doubleArrayOf(1141.0, 0.2, 2.0), doubleArrayOf(1810.0, 0.08, 1.2)
+    )
+    for ((hz, amp, decay) in partials) {
+        // Pichhli choton ki bachi goonj bhi jodi hai, isliye loop ka jod pata nahi chalta.
+        val tail = 1.0 / (1.0 - Math.exp(-secs / decay))
+        for (i in out.indices) {
+            val t = i / FOCUS_RATE.toDouble()
+            val env = Math.exp(-t / decay) * (tail - Math.exp(-t / 0.015))
+            out[i] += amp * env * Math.sin(2 * Math.PI * hz * t)
+        }
+    }
+    return level(out, 0.9)
+}
+
+/** 2 second ki seedhi tone (poore chakkar, isliye loop me "tak" nahi). */
+private fun toneLoop(hz: Double): DoubleArray =
+    DoubleArray(FOCUS_RATE * 2) { 0.3 * Math.sin(2 * Math.PI * hz * it / FOCUS_RATE) }

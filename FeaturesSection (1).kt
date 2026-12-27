@@ -1,5 +1,11 @@
 package com.padhai.mode
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -22,7 +28,7 @@ import kotlinx.coroutines.delay
 
 /** Settings ke folders: folder par tap karo to uske andar ki cheezein khulti hain. Har feature ka ON/OFF yahin hai. */
 @Composable
-fun SettingsFolders(pomodoro: Int, tab: Int) {
+fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) {
     val ctx = LocalContext.current
     val blocking = listOf(
         Prefs.blockNewInstalls(ctx), Prefs.feature(ctx, "web", false),
@@ -33,18 +39,8 @@ fun SettingsFolders(pomodoro: Int, tab: Int) {
 
     if (tab == 1) {
 
-    FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
-        FeatureRow("Alert when focus / break changes", "A notification with sound and vibration at every Pomodoro change.",
-            { Prefs.feature(ctx, "chime", true) }, { Prefs.setFeature(ctx, "chime", it) })
-        FeatureRow("Break tips", "Eyes rest, water, stretch ideas in the break alert.",
-            { Prefs.feature(ctx, "tips", true) }, { Prefs.setFeature(ctx, "tips", it) })
-        FeatureRow("Long break every 4 rounds", "After 4 focus rounds the break is longer (15 min or more).",
-            { Prefs.feature(ctx, "longbreak", false) }, { Prefs.setFeature(ctx, "longbreak", it) })
-        FeatureRow("Tick sound in breaks", "A soft tick every second while a Pomodoro break runs (media volume).",
-            { Prefs.tickSound(ctx) }, { Prefs.setTickSound(ctx, it) })
-        NoiseRow()
-    }
     FolderCard("Blocking", "$blocking of 4 on") {
+        slot()
         FeatureRow("Block newly installed apps", "Apps installed after the session starts won't open, even in breaks.",
             { Prefs.blockNewInstalls(ctx) }, { Prefs.setBlockNewInstalls(ctx, it) })
         WebsiteRow()
@@ -57,6 +53,14 @@ fun SettingsFolders(pomodoro: Int, tab: Int) {
         FeatureRow("Block Instagram Reels", "Best-effort: pressing Back when the Reels screen opens in Instagram. May stop working after app updates.",
             { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
     }
+    FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
+        FeatureRow("Alert when focus / break changes", "A notification with sound and vibration at every Pomodoro change.",
+            { Prefs.feature(ctx, "chime", true) }, { Prefs.setFeature(ctx, "chime", it) })
+        FeatureRow("Break tips", "Eyes rest, water, stretch ideas in the break alert.",
+            { Prefs.feature(ctx, "tips", true) }, { Prefs.setFeature(ctx, "tips", it) })
+        FeatureRow("Long break every 4 rounds", "After 4 focus rounds the break is longer (15 min or more).",
+            { Prefs.feature(ctx, "longbreak", false) }, { Prefs.setFeature(ctx, "longbreak", it) })
+    }
     FolderCard("Focus & alerts", "$focus of 3 on") {
         DndRow()
         FeatureRow("Clock-change warning", "Notify if the phone clock is changed during a session.",
@@ -65,16 +69,21 @@ fun SettingsFolders(pomodoro: Int, tab: Int) {
             { Prefs.feature(ctx, "presets", true) }, { Prefs.setFeature(ctx, "presets", it) })
     }
     }
-    if (tab == 2) AutoTimerCard()
-    if (tab == 3)
-    FolderCard("Progress", if (goal == 0) "Goal off" else "Goal " + (if (goal % 60 == 0) "${goal / 60} h" else "$goal min")) {
+    if (tab == 2) {
+        AutoTimerCard()
+        BedtimeCard()
+    }
+    if (tab == 3) {
+        if (Prefs.feature(ctx, "history", true)) HistoryCard()
+        if (Prefs.feature(ctx, "tempt", true)) TemptationCard()
+    slot()
+    FolderCard("Display", if (goal == 0) "Goal off" else "Goal " + (if (goal % 60 == 0) "${goal / 60} h" else "$goal min")) {
         FeatureRow("Show 7-day history", "Bar chart of your last 7 days.",
             { Prefs.feature(ctx, "history", true) }, { Prefs.setFeature(ctx, "history", it) })
         FeatureRow("Most tried apps", "Counts which blocked apps you tried to open.",
             { Prefs.feature(ctx, "tempt", true) }, { Prefs.setFeature(ctx, "tempt", it) })
         GoalRow()
-        if (Prefs.feature(ctx, "history", true)) HistoryCard()
-        if (Prefs.feature(ctx, "tempt", true)) TemptationCard()
+    }
     }
 }
 
@@ -83,7 +92,7 @@ private fun GoalRow() {
     val ctx = LocalContext.current
     var g by remember { mutableStateOf(Prefs.goalMinutes(ctx)) }
     val steps = listOf(0, 60, 120, 180, 240, 300)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Daily goal", fontWeight = FontWeight.Medium)
             Text("Tap to change. Sets the daily progress bar.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -98,7 +107,7 @@ private fun GoalRow() {
 @Composable
 private fun FeatureRow(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) {
     var on by remember { mutableStateOf(get()) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, fontWeight = FontWeight.Medium)
             Text(desc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -125,25 +134,27 @@ fun SetupCheck() {
     fun open(i: Intent) { try { ctx.startActivity(i) } catch (_: Exception) { } }
 
     Text("Setup check", fontWeight = FontWeight.Medium)
-    SetupRow("Accessibility (blocker)", accOk) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    SetupRow("Accessibility", accOk) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     SetupRow("Notifications", notifOk) {
         open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
     }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     SetupRow("Battery: Unrestricted", batOk) { open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-    SetupRow("Exact alarm (auto timers)", alarmOk) {
+    SetupRow("Exact alarm", alarmOk) {
         open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName)))
+    }
     }
 }
 
 @Composable
-private fun SetupRow(label: String, ok: Boolean, fix: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            (if (ok) "\u2713 " else "\u2717 ") + label, Modifier.weight(1f),
-            color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-        )
-        if (!ok) TextButton(onClick = fix) { Text("Fix") }
-    }
+private fun RowScope.SetupRow(label: String, ok: Boolean, fix: () -> Unit) {
+    Text(
+        (if (ok) "\u2713 " else "\u2717 ") + label,
+        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color(0x14FFFFFF)).clickable(enabled = !ok, onClick = fix).padding(12.dp),
+        fontSize = 13.sp, color = if (ok) Color(0xFF4ADE80) else MaterialTheme.colorScheme.error
+    )
 }
 
 @Composable
@@ -154,7 +165,7 @@ private fun DndRow() {
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
     tick.let { }
     val granted = ctx.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Mute notifications in focus", fontWeight = FontWeight.Medium)
             Text("Do Not Disturb during focus time only; alarms and priority calls still ring.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -169,39 +180,26 @@ private fun DndRow() {
 }
 
 @Composable
-private fun NoiseRow() {
-    val ctx = LocalContext.current
-    var m by remember { mutableStateOf(Prefs.noiseMode(ctx)) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Focus sound", fontWeight = FontWeight.Medium)
-            Text("Plays during focus time only (media volume). Tap to change.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        TextButton(onClick = { m = (m + 1) % 3; Prefs.setNoiseMode(ctx, m) }) {
-            Text(listOf("Off", "Brown noise", "White noise")[m])
-        }
-    }
-}
-
-@Composable
 private fun WebsiteRow() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(Prefs.feature(ctx, "web", false)) }
     var allowOnly by remember { mutableStateOf(Prefs.feature(ctx, "web_allow", false)) }
     var editing by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth().nexoTile(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Website block", fontWeight = FontWeight.Medium)
                 Text(
-                    "Reads the address bar in Chrome, Brave, Edge, Samsung Internet, Firefox, Opera and DuckDuckGo during focus time (not in breaks).",
+                    "Reads the address bar in Chrome, Brave, Edge, Samsung Internet, Firefox, Opera, DuckDuckGo and the phone Browser during a session. Adult sites stay blocked in breaks too.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             NexoSwitch(checked = on, onChange = { on = it; Prefs.setFeature(ctx, "web", it) })
         }
+        WebSwitch("Block adult (porn) sites", "web_adult")
         if (on) {
+            if (!allowOnly) WebSwitch("Block YouTube and social media sites", "web_social")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { allowOnly = !allowOnly; Prefs.setFeature(ctx, "web_allow", allowOnly) }) {
                     Text(if (allowOnly) "Mode: only allow listed sites" else "Mode: block listed sites", fontSize = 13.sp)
@@ -226,6 +224,16 @@ private fun WebsiteRow() {
             confirmButton = { TextButton(onClick = { setWebList(ctx, allowOnly, text); editing = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun WebSwitch(label: String, key: String) {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(Prefs.feature(ctx, key, true)) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), fontSize = 14.sp)
+        NexoSwitch(checked = on, onChange = { on = it; Prefs.setFeature(ctx, key, it) })
     }
 }
 
