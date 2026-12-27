@@ -92,7 +92,7 @@ private fun GoalRow() {
     val ctx = LocalContext.current
     var g by remember { mutableStateOf(Prefs.goalMinutes(ctx)) }
     val steps = listOf(0, 60, 120, 180, 240, 300)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Daily goal", fontWeight = FontWeight.Medium)
             Text("Tap to change. Sets the daily progress bar.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -107,7 +107,7 @@ private fun GoalRow() {
 @Composable
 private fun FeatureRow(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) {
     var on by remember { mutableStateOf(get()) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, fontWeight = FontWeight.Medium)
             Text(desc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -165,7 +165,7 @@ private fun DndRow() {
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
     tick.let { }
     val granted = ctx.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Mute notifications in focus", fontWeight = FontWeight.Medium)
             Text("Do Not Disturb during focus time only; alarms and priority calls still ring.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -183,7 +183,7 @@ private fun DndRow() {
 private fun NoiseRow() {
     val ctx = LocalContext.current
     var m by remember { mutableStateOf(Prefs.noiseMode(ctx)) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Focus sound", fontWeight = FontWeight.Medium)
             Text("Plays during focus time only (media volume). Tap to change.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -201,7 +201,7 @@ private fun WebsiteRow() {
     var allowOnly by remember { mutableStateOf(Prefs.feature(ctx, "web_allow", false)) }
     var editing by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth().nexoTile(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Website block", fontWeight = FontWeight.Medium)

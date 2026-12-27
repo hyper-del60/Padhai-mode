@@ -149,3 +149,14 @@ private fun NexoLogo() {
         }
     }
 }
+
+/** Box ke border ki chamak: upar lilac, beech me halki, neeche violet. */
+val NexoEdge = Brush.linearGradient(listOf(Color(0xCCC9BCFF), Color(0x26FFFFFF), Color(0x999F8CFF)))
+
+/** Box ke andar har cheez ka apna chhota box. */
+fun Modifier.nexoTile(pad: Dp = 12.dp): Modifier {
+    val shape = RoundedCornerShape(18.dp)
+    return clip(shape).background(Color(0x14FFFFFF))
+        .border(1.dp, Brush.linearGradient(listOf(Color(0x80B4A5FF), Color(0x1AFFFFFF), Color(0x4D9F8CFF))), shape)
+        .padding(pad)
+}

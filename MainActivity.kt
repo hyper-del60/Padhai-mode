@@ -136,7 +136,7 @@ fun NexoCard(
         modifier = modifier,
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = color, contentColor = Ink),
-        border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+        border = BorderStroke(1.4.dp, NexoEdge),
         content = content
     )
 }
@@ -373,6 +373,7 @@ fun HomeScreen(
                     DialRing(minutes / 180f, "${minutes.toInt()} min", profile) {
                         TextButton(onClick = { onPomodoro(nextPomo(pomodoro)) }) { Text("Pomo: " + pomoLabel(pomodoro)) }
                     }
+            Column(Modifier.fillMaxWidth().nexoTile(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StudySlider(minutes, onMinutes)
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -393,6 +394,7 @@ fun HomeScreen(
                 }
             }
 
+            }
             if (allowedCount == 0) {
                 Text(
                     "No apps allowed, so only the phone dialer will stay open.",
@@ -436,7 +438,7 @@ fun HomeScreen(
 
                 }
             }
-            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { 
+            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp).fillMaxWidth().nexoTile()) { 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Study Profile",
@@ -454,20 +456,20 @@ fun HomeScreen(
 
             } }
             if (Prefs.feature(ctx, "presets", true)) {
-                NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { PresetsRow(minutes.toInt(), strict, pomodoro) { m, s, p ->
+                NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp).fillMaxWidth().nexoTile()) { PresetsRow(minutes.toInt(), strict, pomodoro) { m, s, p ->
                     onMinutes(m.toFloat())
                     onStrict(s)
                     onPomodoro(p)
                 }
             } }
             }
-            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { strictRow() } }
+            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp).fillMaxWidth().nexoTile()) { strictRow() } }
                         }
                         1 -> {
-            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { strictRow() } }
+            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp).fillMaxWidth().nexoTile()) { strictRow() } }
             NexoCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Allowed apps", fontWeight = FontWeight.Medium)
                             Text(
@@ -874,7 +876,7 @@ fun StatsCard(todayMs: Long, monthMs: Long, streak: Int, goalFraction: Float) {
 
 @Composable
 fun StatItem(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.Start) {
+    Column(Modifier.nexoTile(8.dp), horizontalAlignment = Alignment.Start) {
         Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             value,

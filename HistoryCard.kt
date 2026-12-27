@@ -39,7 +39,7 @@ fun HistoryCard() {
     NexoCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Last 7 days", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth().height(140.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().nexoTile(10.dp).height(140.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                 days.forEach { (label, ms, d) ->
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                         Text(if (ms == 0L) "" else fmtMin(ms), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -80,7 +80,7 @@ fun TemptationCard() {
                 val name = try {
                     ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
                 } catch (e: Exception) { pkg }
-                Row(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(if (pkg == "com.coloros.smartsidebar") "Smart Sidebar" else name)
                         Text(pkg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

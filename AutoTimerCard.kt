@@ -47,12 +47,12 @@ fun AutoTimerCard() {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { Text("Starts by itself on the days you choose. Tap a time to change it.", fontSize = 13.sp, color = muted) } }
+            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp).fillMaxWidth().nexoTile()) { Text("Starts by itself on the days you choose. Tap a time to change it.", fontSize = 13.sp, color = muted) } }
             slots.forEachIndexed { i, s ->
                 NexoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val next = Schedule.nextStart(s, System.currentTimeMillis())
                 val time = DateFormat.getTimeFormat(ctx).format(Date(next))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
                     Column(
                         Modifier.weight(1f).clickable {
                             TimePickerDialog(
@@ -70,7 +70,7 @@ fun AutoTimerCard() {
                         update(i, s.copy(on = on))
                     })
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { update(i, s.copy(duration = (s.duration - 15).coerceAtLeast(15))) }) { Text("\u2212", fontSize = 20.sp) }
                     Text("${s.duration} min")
                     TextButton(onClick = { update(i, s.copy(duration = (s.duration + 15).coerceAtMost(180))) }) { Text("+", fontSize = 20.sp) }
@@ -79,7 +79,7 @@ fun AutoTimerCard() {
                     Spacer(Modifier.width(8.dp))
                     NexoSwitch(checked = s.strict, onChange = { update(i, s.copy(strict = it)) })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().nexoTile(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     "MTWTFSS".forEachIndexed { b, ch ->
                         val on = (s.days and (1 shl b)) != 0
                         Box(
@@ -95,6 +95,7 @@ fun AutoTimerCard() {
                         }
                     }
                 }
+                Column(Modifier.fillMaxWidth().nexoTile(4.dp)) {
                 if (s.on) {
                     val skipActive = s.skipDay >= Schedule.startOfDay(System.currentTimeMillis())
                     TextButton(onClick = { update(i, s.copy(skipDay = if (skipActive) 0L else Schedule.startOfDay(next))) }) {
@@ -107,6 +108,7 @@ fun AutoTimerCard() {
                 if (s.on) {
                     val day = if (DateUtils.isToday(next)) "today" else android.text.format.DateFormat.format("EEE", next).toString()
                     Text("Next start: $day, $time", fontSize = 13.sp, color = muted)
+                }
                 }
                 } }
             }
