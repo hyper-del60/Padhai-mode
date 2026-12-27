@@ -589,6 +589,8 @@ fun SessionScreen(
                 Text("$blocked distractions blocked", fontSize = 13.sp, color = Muted)
             }
 
+            SessionSoundCard()
+
             NexoCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text("Allowed Apps", fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -667,6 +669,47 @@ fun SessionScreen(
                 Text("Keep focused", fontSize = 13.sp, maxLines = 1)
             }
         }
+    }
+}
+
+/** Session ke beech me awaaz band/chalu. BlockerService ye settings khud padhta rehta hai, isliye turant lagti hain. */
+@Composable
+fun SessionSoundCard() {
+    val ctx = LocalContext.current
+    var noise by remember { mutableStateOf(Prefs.noiseMode(ctx)) }
+    var tick by remember { mutableStateOf(Prefs.tickSound(ctx)) }
+    var alert by remember { mutableStateOf(Prefs.feature(ctx, "chime", true)) }
+    NexoCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Sound", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("Focus sound plays during focus time while the screen is on (media volume).", fontSize = 12.sp, color = Muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Off", "Brown", "White").forEachIndexed { i, label ->
+                    ProfileChip(label, noise == i) {
+                        noise = i
+                        Prefs.setNoiseMode(ctx, i)
+                    }
+                }
+            }
+            if (Prefs.isPomodoro(ctx)) {
+                SessionSoundSwitch("Tick sound in breaks", tick) {
+                    tick = it
+                    Prefs.setTickSound(ctx, it)
+                }
+                SessionSoundSwitch("Focus / break alert", alert) {
+                    alert = it
+                    Prefs.setFeature(ctx, "chime", it)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionSoundSwitch(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), fontSize = 14.sp)
+        NexoSwitch(checked = on, onChange = onChange)
     }
 }
 
@@ -876,7 +919,7 @@ fun StatsCard(todayMs: Long, monthMs: Long, streak: Int, goalFraction: Float) {
 
 @Composable
 fun StatItem(label: String, value: String) {
-    Column(Modifier.nexoTile(8.dp), horizontalAlignment = Alignment.Start) {
+    Column(horizontalAlignment = Alignment.Start) {
         Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             value,
