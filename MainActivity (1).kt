@@ -682,20 +682,23 @@ fun SessionSoundCard() {
     NexoCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Sound", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text("Focus sound plays during focus time while the screen is on (media volume).", fontSize = 12.sp, color = Muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Off", "Brown", "White").forEachIndexed { i, label ->
-                    ProfileChip(label, noise == i) {
-                        noise = i
-                        Prefs.setNoiseMode(ctx, i)
+            Text("Focus sound plays in focus time, also with the screen off (media volume).", fontSize = 12.sp, color = Muted)
+            listOf(listOf(0, 1, 2), listOf(3, 4)).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { i ->
+                        ProfileChip(FocusSoundNames[i].removeSuffix(" noise"), noise == i) {
+                            noise = i
+                            Prefs.setNoiseMode(ctx, i)
+                        }
                     }
                 }
             }
+            if (noise == 4) Text("Alpha binaural needs earphones.", fontSize = 12.sp, color = Muted)
+            SessionSoundSwitch("Tick sound in Pomodoro breaks", tick) {
+                tick = it
+                Prefs.setTickSound(ctx, it)
+            }
             if (Prefs.isPomodoro(ctx)) {
-                SessionSoundSwitch("Tick sound in breaks", tick) {
-                    tick = it
-                    Prefs.setTickSound(ctx, it)
-                }
                 SessionSoundSwitch("Focus / break alert", alert) {
                     alert = it
                     Prefs.setFeature(ctx, "chime", it)
@@ -919,7 +922,7 @@ fun StatsCard(todayMs: Long, monthMs: Long, streak: Int, goalFraction: Float) {
 
 @Composable
 fun StatItem(label: String, value: String) {
-    Column(Modifier.nexoTile(8.dp), horizontalAlignment = Alignment.Start) {
+    Column(horizontalAlignment = Alignment.Start) {
         Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             value,

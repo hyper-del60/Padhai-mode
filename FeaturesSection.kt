@@ -179,6 +179,9 @@ private fun DndRow() {
     }
 }
 
+/** Focus sound ke naam; index hi Prefs.noiseMode hai. */
+val FocusSoundNames = listOf("Off", "Brown noise", "White noise", "Singing bowl", "Alpha binaural")
+
 @Composable
 private fun NoiseRow() {
     val ctx = LocalContext.current
@@ -188,8 +191,8 @@ private fun NoiseRow() {
             Text("Focus sound", fontWeight = FontWeight.Medium)
             Text("Plays during focus time only (media volume). Tap to change.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = { m = (m + 1) % 3; Prefs.setNoiseMode(ctx, m) }) {
-            Text(listOf("Off", "Brown noise", "White noise")[m])
+        TextButton(onClick = { m = (m + 1) % FocusSoundNames.size; Prefs.setNoiseMode(ctx, m) }) {
+            Text(FocusSoundNames.getOrElse(m) { "Off" })
         }
     }
 }
