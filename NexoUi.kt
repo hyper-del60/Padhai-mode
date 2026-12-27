@@ -77,7 +77,7 @@ fun NexoHeader(title: String, sub: String, action: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(20.dp, 16.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFFC9BCFF), Violet))))
+                NexoLogo()
                 Spacer(Modifier.width(10.dp))
                 Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             }
@@ -129,6 +129,22 @@ fun NexoTabBar(selected: Int, onSelect: (Int) -> Unit) {
                     }
                 }
                 Text(name, fontSize = 12.sp, color = tint)
+            }
+        }
+    }
+}
+
+/** Nexo ka logo: lilac box me teen parton wala nishaan. */
+@Composable
+private fun NexoLogo() {
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(Color(0xFFC9BCFF), Violet))), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(22.dp)) {
+            val u = size.width / 24f
+            val st = Stroke(2.2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val ink = Color(0xFF14102B)
+            drawPath(Path().apply { moveTo(12 * u, 3 * u); lineTo(21 * u, 8 * u); lineTo(12 * u, 13 * u); lineTo(3 * u, 8 * u); close() }, ink, style = st)
+            listOf(12f, 16f).forEach { y ->
+                drawPath(Path().apply { moveTo(3 * u, y * u); lineTo(12 * u, (y + 5) * u); lineTo(21 * u, y * u) }, ink, style = st)
             }
         }
     }

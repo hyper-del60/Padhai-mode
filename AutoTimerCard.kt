@@ -47,7 +47,7 @@ fun AutoTimerCard() {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Starts by itself on the days you choose. Tap a time to change it.", fontSize = 13.sp, color = muted)
+            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { Text("Starts by itself on the days you choose. Tap a time to change it.", fontSize = 13.sp, color = muted) } }
             slots.forEachIndexed { i, s ->
                 NexoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val next = Schedule.nextStart(s, System.currentTimeMillis())

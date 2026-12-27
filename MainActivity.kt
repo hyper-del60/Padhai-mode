@@ -129,14 +129,14 @@ private val NexoShapes = Shapes(
 @Composable
 fun NexoCard(
     modifier: Modifier = Modifier,
-    color: Color = Color(0x8F12121E),
+    color: Color = Color(0xC01F1E2E),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = color, contentColor = Ink),
-        border = BorderStroke(1.dp, Color(0x22FFFFFF)),
+        border = BorderStroke(1.dp, Color(0x33FFFFFF)),
         content = content
     )
 }
@@ -436,6 +436,7 @@ fun HomeScreen(
 
                 }
             }
+            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Study Profile",
@@ -451,16 +452,19 @@ fun HomeScreen(
                 }
             }
 
+            } }
             if (Prefs.feature(ctx, "presets", true)) {
-                PresetsRow(minutes.toInt(), strict, pomodoro) { m, s, p ->
+                NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { PresetsRow(minutes.toInt(), strict, pomodoro) { m, s, p ->
                     onMinutes(m.toFloat())
                     onStrict(s)
                     onPomodoro(p)
                 }
+            } }
             }
             NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { strictRow() } }
                         }
                         1 -> {
+            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { strictRow() } }
             NexoCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -483,7 +487,7 @@ fun HomeScreen(
                 }
             }
 
-            SettingsFolders(pomodoro, 1, strictRow)
+            SettingsFolders(pomodoro, 1)
                         }
                         2 -> SettingsFolders(pomodoro, 2)
                         else -> {
