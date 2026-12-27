@@ -3,6 +3,7 @@ package com.padhai.mode
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -199,7 +200,7 @@ private fun WebsiteRow() {
                 TextButton(onClick = { allowOnly = !allowOnly; Prefs.setFeature(ctx, "web_allow", allowOnly) }) {
                     Text(if (allowOnly) "Mode: only allow listed sites" else "Mode: block listed sites", fontSize = 13.sp)
                 }
-                TextButton(onClick = { text = Prefs.webListText(ctx, allowOnly); editing = true }) {
+                TextButton(onClick = { text = webListText(ctx, allowOnly); editing = true }) {
                     Text("Edit sites", fontSize = 13.sp)
                 }
             }
@@ -216,8 +217,21 @@ private fun WebsiteRow() {
                     OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp))
                 }
             },
-            confirmButton = { TextButton(onClick = { Prefs.setWebList(ctx, allowOnly, text); editing = false }) { Text("Save") } },
+            confirmButton = { TextButton(onClick = { setWebList(ctx, allowOnly, text); editing = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } }
         )
     }
+}
+
+/** Website block ki list save/load (block aur allow ki list alag-alag). */
+private fun webPrefs(c: Context) =
+    c.applicationContext.getSharedPreferences("padhai_prefs", Context.MODE_PRIVATE)
+
+private fun webKey(allowOnly: Boolean) = if (allowOnly) "web_allow_list" else "web_block_list"
+
+private fun webListText(c: Context, allowOnly: Boolean): String =
+    webPrefs(c).getString(webKey(allowOnly), "") ?: ""
+
+private fun setWebList(c: Context, allowOnly: Boolean, text: String) {
+    webPrefs(c).edit().putString(webKey(allowOnly), text.trim()).apply()
 }
