@@ -39,14 +39,14 @@ fun HistoryCard() {
     NexoCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Last 7 days", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().height(140.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                 days.forEach { (label, ms, d) ->
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                         Text(if (ms == 0L) "" else fmtMin(ms), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         Spacer(Modifier.height(2.dp))
                         val h = if (max == 0L) 4f else 4f + 64f * ms / max
                         Box(
-                            Modifier.fillMaxWidth().height(h.dp).clip(RoundedCornerShape(4.dp))
+                            Modifier.fillMaxWidth().height(h.dp).clip(RoundedCornerShape(10.dp))
                                 .background(if (d == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                         )
                         Spacer(Modifier.height(4.dp))
@@ -81,7 +81,10 @@ fun TemptationCard() {
                     ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
                 } catch (e: Exception) { pkg }
                 Row(Modifier.fillMaxWidth()) {
-                    Text(name, Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (pkg == "com.coloros.smartsidebar") "Smart Sidebar" else name)
+                        Text(pkg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text("\u00d7$n", color = MaterialTheme.colorScheme.primary)
                 }
             }

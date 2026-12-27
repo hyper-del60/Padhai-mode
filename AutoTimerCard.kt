@@ -46,9 +46,10 @@ fun AutoTimerCard() {
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    FolderCard("Auto timers", slots.count { it.on }.let { if (it == 0) "All off" else "$it on" }) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Starts by itself on the days you choose. Tap a time to change it.", fontSize = 13.sp, color = muted)
             slots.forEachIndexed { i, s ->
+                NexoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val next = Schedule.nextStart(s, System.currentTimeMillis())
                 val time = DateFormat.getTimeFormat(ctx).format(Date(next))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -61,8 +62,8 @@ fun AutoTimerCard() {
                             ).show()
                         }
                     ) {
-                        Text("Timer ${i + 1}", fontSize = 13.sp, color = muted)
-                        Text(time, fontSize = 30.sp, color = MaterialTheme.colorScheme.primary)
+                        Text(when (s.hour) { in 4..11 -> "Morning study"; in 12..16 -> "Afternoon study"; in 17..21 -> "Evening study"; else -> "Night study" }, fontSize = 13.sp, color = muted)
+                        Text(time, fontSize = 40.sp, color = MaterialTheme.colorScheme.primary)
                     }
                     NexoSwitch(checked = s.on, onChange = { on ->
                         if (on && Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -107,6 +108,7 @@ fun AutoTimerCard() {
                     val day = if (DateUtils.isToday(next)) "today" else android.text.format.DateFormat.format("EEE", next).toString()
                     Text("Next start: $day, $time", fontSize = 13.sp, color = muted)
                 }
+                } }
             }
     }
 }

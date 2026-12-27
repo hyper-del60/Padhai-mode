@@ -13,32 +13,62 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
-private val Lilac = Color(0xFFB7A6FF)
-private val Violet = Color(0xFF8F78FF)
-private val Night = Color(0xFF07070C)
-private val Dim = Color(0xFF9C9AB0)
+private val Lilac = Color(0xFFB4A5FF)
+private val Violet = Color(0xFF9F8CFF)
+private val Night = Color(0xFF06060C)
+private val Dim = Color(0xFF9A98B3)
 private val Edge = Color(0x22FFFFFF)
 
 val TabTitles = listOf("Nexo", "Blocking & Rules", "Auto Timers", "Progress & Setup")
 val TabSubs = listOf("Only allowed apps open while you focus", "Strict shields, Pomodoro and alerts", "Scheduled focus routines", "Analytics and system health")
 
-/** Silk background: gehra kaala, upar halki purple roshni, neeche lehrein. */
+private val Wall = mutableStateOf(0)
+private fun wallStore(c: android.content.Context) = c.getSharedPreferences("padhai_prefs", 0)
+
+/** Wallpaper: 0 Silk, 1 Aurora, 2 Grid. */
 @Composable
 fun NexoBackground(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF12102A), Night, Night)))) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { Wall.value = wallStore(ctx).getInt("wall", 0) }
+    Box(Modifier.fillMaxSize().background(Night)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            for (i in 0..6) {
-                val y = h * 0.70f + i * h * 0.018f
-                val p = Path().apply {
-                    moveTo(0f, y)
-                    cubicTo(w * 0.3f, y - h * 0.08f, w * 0.55f, y + h * (0.13f - i * 0.012f), w, y - h * 0.09f)
+            fun glow(c: Color, x: Float, y: Float) = drawCircle(Brush.radialGradient(listOf(c, Color.Transparent), Offset(x, y), w * 0.9f), w * 0.9f, Offset(x, y))
+            glow(Violet.copy(alpha = 0.22f), 0f, h * 0.86f)
+            glow(Color(0x335A64C8), w, h * 0.74f)
+            when (Wall.value) {
+                1 -> { glow(Color(0x3340E0C0), w * 0.6f, h); glow(Color(0x339F6CFF), w * 0.3f, h * 0.95f) }
+                2 -> {
+                    val step = 36.dp.toPx()
+                    var x = 0f
+                    while (x < w) { drawLine(Color(0x12B4A5FF), Offset(x, h * 0.55f), Offset(x, h), 1f); x += step }
+                    var y = h * 0.55f
+                    while (y < h) { drawLine(Color(0x12B4A5FF), Offset(0f, y), Offset(w, y), 1f); y += step }
                 }
-                drawPath(p, Brush.horizontalGradient(listOf(Violet.copy(alpha = 0.22f), Color(0x22C8C8FF), Color(0x186080A0))), style = Stroke(1.5.dp.toPx()))
+                else -> { for (i in 0..6) {
+                    val y = h * 0.72f + i * h * 0.018f
+                    val p = Path().apply {
+                        moveTo(0f, y)
+                        cubicTo(w * 0.3f, y - h * 0.08f, w * 0.55f, y + h * (0.13f - i * 0.012f), w, y - h * 0.09f)
+                    }
+                    drawPath(p, Brush.horizontalGradient(listOf(Violet.copy(alpha = 0.3f), Color(0x33C8C8FF), Color(0x226080A0))), style = Stroke(1.5.dp.toPx()))
+                } }
             }
         }
         content()
+    }
+}
+
+@Composable
+private fun WallpaperChips() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Silk", "Aurora", "Grid").forEachIndexed { i, name ->
+            Text(name, Modifier.clip(CircleShape).background(if (Wall.value == i) Lilac.copy(alpha = 0.25f) else Color(0x14FFFFFF))
+                .clickable { Wall.value = i; wallStore(ctx).edit().putInt("wall", i).apply() }
+                .padding(horizontal = 14.dp, vertical = 6.dp), fontSize = 12.sp)
+        }
     }
 }
 
@@ -52,6 +82,7 @@ fun NexoHeader(title: String, sub: String, action: @Composable () -> Unit) {
                 Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             }
             Text(sub, fontSize = 13.sp, color = Dim, modifier = Modifier.padding(top = 4.dp))
+            WallpaperChips()
         }
         action()
     }
@@ -65,6 +96,7 @@ fun DialRing(fraction: Float, value: String, label: String, below: @Composable (
             val at = Offset(s / 2, s / 2)
             val area = Size(size.width - s, size.height - s)
             drawArc(Color(0xFF23222E), 0f, 360f, false, at, area, style = Stroke(s))
+            drawArc(Violet.copy(alpha = 0.2f), -90f, 360f * fraction.coerceIn(0f, 1f), false, at, area, style = Stroke(s * 2.2f, cap = StrokeCap.Round))
             drawArc(Violet, -90f, 360f * fraction.coerceIn(0f, 1f), false, at, area, style = Stroke(s, cap = StrokeCap.Round))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

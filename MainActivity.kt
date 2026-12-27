@@ -86,9 +86,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val Accent = Color(0xFFB7A6FF)
-private val Ink = Color(0xFFF2F1F7)
-private val Muted = Color(0xFF8E8C9C)
+private val Accent = Color(0xFFB4A5FF)
+private val Ink = Color(0xFFF4F3FF)
+private val Muted = Color(0xFF9A98B3)
 private val Panel = Color(0xFF0F0F13)
 private val PanelHigh = Color(0xFF18181F)
 private val Line = Color(0xFF26262F)
@@ -129,7 +129,7 @@ private val NexoShapes = Shapes(
 @Composable
 fun NexoCard(
     modifier: Modifier = Modifier,
-    color: Color = Color(0xD9111118),
+    color: Color = Color(0x8F12121E),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
@@ -340,6 +340,15 @@ fun HomeScreen(
         )
     } else {
         var tab by rememberSaveable { mutableStateOf(0) }
+        val strictRow: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Strict mode", fontWeight = FontWeight.Medium)
+                    Text("Can't stop early; settings and uninstall blocked.", fontSize = 13.sp, color = Muted)
+                }
+                NexoSwitch(checked = strict, onChange = onStrict)
+            }
+        }
         Column(Modifier.fillMaxSize()) {
             NexoHeader(TabTitles[tab], TabSubs[tab]) {
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable { openAppInfo(ctx) }, contentAlignment = Alignment.Center) { GearIcon(Ink, 24.dp) }
@@ -449,11 +458,11 @@ fun HomeScreen(
                     onPomodoro(p)
                 }
             }
+            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(18.dp)) { strictRow() } }
                         }
                         1 -> {
             NexoCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("Session rules", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Allowed apps", fontWeight = FontWeight.Medium)
@@ -471,39 +480,19 @@ fun HomeScreen(
                             )
                         ) { Text("Choose") }
                     }
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(Line)
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp)
-                        ) {
-                            Text("Strict mode", fontWeight = FontWeight.Medium)
-                            Text(
-                                "Can't stop session early; settings & uninstall blocked",
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        NexoSwitch(checked = strict, onChange = onStrict)
-                    }
                 }
             }
 
-            SettingsFolders(pomodoro, 1)
+            SettingsFolders(pomodoro, 1, strictRow)
                         }
                         2 -> SettingsFolders(pomodoro, 2)
                         else -> {
-                            SettingsFolders(pomodoro, 3)
+                            SettingsFolders(pomodoro, 3) {
                             FolderCard("Setup & tools", if (serviceOn && batteryOk) "All good" else "Needs attention") {
                                 SetupCheck()
                                 BackgroundRow(batteryOk)
                                 GuardLogButton()
+                            }
                             }
                         }
                     }

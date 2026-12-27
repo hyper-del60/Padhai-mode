@@ -1,5 +1,11 @@
 package com.padhai.mode
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -22,7 +28,7 @@ import kotlinx.coroutines.delay
 
 /** Settings ke folders: folder par tap karo to uske andar ki cheezein khulti hain. Har feature ka ON/OFF yahin hai. */
 @Composable
-fun SettingsFolders(pomodoro: Int) {
+fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) {
     val ctx = LocalContext.current
     val blocking = listOf(
         Prefs.blockNewInstalls(ctx), Prefs.feature(ctx, "web", false),
@@ -31,9 +37,23 @@ fun SettingsFolders(pomodoro: Int) {
     val focus = listOf(Prefs.feature(ctx, "dnd", false), Prefs.feature(ctx, "clock", true), Prefs.feature(ctx, "presets", true)).count { it }
     val goal = Prefs.goalMinutes(ctx)
 
-    Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+    if (tab == 1) {
 
-    FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
+    FolderCard("Blocking", "$blocking of 4 on") {
+        slot()
+        FeatureRow("Block newly installed apps", "Apps installed after the session starts won't open, even in breaks.",
+            { Prefs.blockNewInstalls(ctx) }, { Prefs.setBlockNewInstalls(ctx, it) })
+        WebsiteRow()
+        FeatureRow("Block YouTube Shorts", "Goes back when Shorts opens in YouTube.",
+            { Prefs.feature(ctx, "shorts", false) }, { Prefs.setFeature(ctx, "shorts", it) })
+        FeatureRow("Block Instagram Reels", "Goes back when Reels opens in Instagram.",
+            { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
+        FeatureRow("Block YouTube Shorts", "Best-effort: pressing Back when the Shorts screen opens in YouTube. May stop working after app updates.",
+            { Prefs.feature(ctx, "shorts", false) }, { Prefs.setFeature(ctx, "shorts", it) })
+        FeatureRow("Block Instagram Reels", "Best-effort: pressing Back when the Reels screen opens in Instagram. May stop working after app updates.",
+            { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
+    }
+    FolderCard("Pomodoro & Sound", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
         FeatureRow("Alert when focus / break changes", "A notification with sound and vibration at every Pomodoro change.",
             { Prefs.feature(ctx, "chime", true) }, { Prefs.setFeature(ctx, "chime", it) })
         FeatureRow("Break tips", "Eyes rest, water, stretch ideas in the break alert.",
@@ -44,15 +64,6 @@ fun SettingsFolders(pomodoro: Int) {
             { Prefs.tickSound(ctx) }, { Prefs.setTickSound(ctx, it) })
         NoiseRow()
     }
-    FolderCard("Blocking", "$blocking of 4 on") {
-        FeatureRow("Block newly installed apps", "Apps installed after the session starts won't open, even in breaks.",
-            { Prefs.blockNewInstalls(ctx) }, { Prefs.setBlockNewInstalls(ctx, it) })
-        WebsiteRow()
-        FeatureRow("Block YouTube Shorts", "Best-effort: pressing Back when the Shorts screen opens in YouTube. May stop working after app updates.",
-            { Prefs.feature(ctx, "shorts", false) }, { Prefs.setFeature(ctx, "shorts", it) })
-        FeatureRow("Block Instagram Reels", "Best-effort: pressing Back when the Reels screen opens in Instagram. May stop working after app updates.",
-            { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
-    }
     FolderCard("Focus & alerts", "$focus of 3 on") {
         DndRow()
         FeatureRow("Clock-change warning", "Notify if the phone clock is changed during a session.",
@@ -60,15 +71,19 @@ fun SettingsFolders(pomodoro: Int) {
         FeatureRow("Quick presets", "Study, Exam, Revision, Sprint buttons on the start screen.",
             { Prefs.feature(ctx, "presets", true) }, { Prefs.setFeature(ctx, "presets", it) })
     }
-    AutoTimerCard()
-    FolderCard("Progress", if (goal == 0) "Goal off" else "Goal " + (if (goal % 60 == 0) "${goal / 60} h" else "$goal min")) {
+    }
+    if (tab == 2) AutoTimerCard()
+    if (tab == 3) {
+        if (Prefs.feature(ctx, "history", true)) HistoryCard()
+        if (Prefs.feature(ctx, "tempt", true)) TemptationCard()
+    slot()
+    FolderCard("Display", if (goal == 0) "Goal off" else "Goal " + (if (goal % 60 == 0) "${goal / 60} h" else "$goal min")) {
         FeatureRow("Show 7-day history", "Bar chart of your last 7 days.",
             { Prefs.feature(ctx, "history", true) }, { Prefs.setFeature(ctx, "history", it) })
         FeatureRow("Most tried apps", "Counts which blocked apps you tried to open.",
             { Prefs.feature(ctx, "tempt", true) }, { Prefs.setFeature(ctx, "tempt", it) })
         GoalRow()
-        if (Prefs.feature(ctx, "history", true)) HistoryCard()
-        if (Prefs.feature(ctx, "tempt", true)) TemptationCard()
+    }
     }
 }
 
@@ -119,25 +134,27 @@ fun SetupCheck() {
     fun open(i: Intent) { try { ctx.startActivity(i) } catch (_: Exception) { } }
 
     Text("Setup check", fontWeight = FontWeight.Medium)
-    SetupRow("Accessibility (blocker)", accOk) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    SetupRow("Accessibility", accOk) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     SetupRow("Notifications", notifOk) {
         open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
     }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     SetupRow("Battery: Unrestricted", batOk) { open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-    SetupRow("Exact alarm (auto timers)", alarmOk) {
+    SetupRow("Exact alarm", alarmOk) {
         open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName)))
+    }
     }
 }
 
 @Composable
-private fun SetupRow(label: String, ok: Boolean, fix: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            (if (ok) "\u2713 " else "\u2717 ") + label, Modifier.weight(1f),
-            color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-        )
-        if (!ok) TextButton(onClick = fix) { Text("Fix") }
-    }
+private fun RowScope.SetupRow(label: String, ok: Boolean, fix: () -> Unit) {
+    Text(
+        (if (ok) "\u2713 " else "\u2717 ") + label,
+        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color(0x14FFFFFF)).clickable(enabled = !ok, onClick = fix).padding(12.dp),
+        fontSize = 13.sp, color = if (ok) Color(0xFF4ADE80) else MaterialTheme.colorScheme.error
+    )
 }
 
 @Composable
