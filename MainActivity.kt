@@ -367,11 +367,7 @@ fun HomeScreen(
                 goalFraction = Prefs.goalMinutes(ctx).let { g -> if (g > 0) todayMs.toFloat() / (g * 60_000L).toFloat() else 0f }
             )
 
-            if (Prefs.feature(ctx, "history", true)) HistoryCard()
-            if (Prefs.feature(ctx, "tempt", true)) TemptationCard()
-
             if (!serviceOn) SetupCard()
-            BackgroundRow(batteryOk)
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -403,6 +399,24 @@ fun HomeScreen(
             }
             StudySlider(minutes, onMinutes)
 
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(25, 45, 60, 90).forEach { m ->
+                    OutlinedButton(
+                        onClick = { onMinutes(m.toFloat()) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(
+                            1.dp,
+                            if (minutes.toInt() == m) Accent else MaterialTheme.colorScheme.outline
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink),
+                        contentPadding = PaddingValues(0.dp)
+                    ) { Text("$m min", fontSize = 14.sp) }
+                }
+            }
+
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("Pomodoro", fontWeight = FontWeight.Medium)
@@ -422,28 +436,6 @@ fun HomeScreen(
                     onPomodoro(p)
                 }
             }
-            FeaturesSection()
-
-            GuardLogButton()
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(25, 45, 60, 90).forEach { m ->
-                    OutlinedButton(
-                        onClick = { onMinutes(m.toFloat()) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(
-                            1.dp,
-                            if (minutes.toInt() == m) Accent else MaterialTheme.colorScheme.outline
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink),
-                        contentPadding = PaddingValues(0.dp)
-                    ) { Text("$m min", fontSize = 14.sp) }
-                }
-            }
-
             NexoCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text("Session rules", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -488,8 +480,6 @@ fun HomeScreen(
                 }
             }
 
-            AutoTimerCard()
-
             if (allowedCount == 0) {
                 Text(
                     "No apps allowed, so only the phone dialer will stay open.",
@@ -529,6 +519,13 @@ fun HomeScreen(
                     "Finish the setup above before you start.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            SettingsFolders(pomodoro)
+            FolderCard("Setup & tools", if (serviceOn && batteryOk) "All good" else "Needs attention") {
+                SetupCheck()
+                BackgroundRow(batteryOk)
+                GuardLogButton()
             }
         }
     }

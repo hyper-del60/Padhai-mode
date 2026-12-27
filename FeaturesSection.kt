@@ -19,39 +19,55 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-/** Ek jagah sab features ka ON/OFF. Session shuru karne se pehle yahin se badlo; auto timer par bhi yahi chalte hain. */
+/** Settings ke folders: folder par tap karo to uske andar ki cheezein khulti hain. Har feature ka ON/OFF yahin hai. */
 @Composable
-fun FeaturesSection() {
+fun SettingsFolders(pomodoro: Int) {
     val ctx = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Features", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Text("Turn each one on or off before you start.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FeatureRow("Block newly installed apps", "Apps installed after the session starts won't open, even in breaks.",
-            { Prefs.blockNewInstalls(ctx) }, { Prefs.setBlockNewInstalls(ctx, it) })
-        FeatureRow("Tick sound in breaks", "A soft tick every second while a Pomodoro break runs (media volume).",
-            { Prefs.tickSound(ctx) }, { Prefs.setTickSound(ctx, it) })
+    val blocking = listOf(
+        Prefs.blockNewInstalls(ctx), Prefs.feature(ctx, "web", false),
+        Prefs.feature(ctx, "shorts", false), Prefs.feature(ctx, "reels", false)
+    ).count { it }
+    val focus = listOf(Prefs.feature(ctx, "dnd", false), Prefs.feature(ctx, "clock", true), Prefs.feature(ctx, "presets", true)).count { it }
+    val goal = Prefs.goalMinutes(ctx)
+
+    Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+
+    FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
         FeatureRow("Alert when focus / break changes", "A notification with sound and vibration at every Pomodoro change.",
             { Prefs.feature(ctx, "chime", true) }, { Prefs.setFeature(ctx, "chime", it) })
         FeatureRow("Break tips", "Eyes rest, water, stretch ideas in the break alert.",
             { Prefs.feature(ctx, "tips", true) }, { Prefs.setFeature(ctx, "tips", it) })
-        FeatureRow("Clock-change warning", "Notify if the phone clock is changed during a session.",
-            { Prefs.feature(ctx, "clock", true) }, { Prefs.setFeature(ctx, "clock", it) })
-        FeatureRow("Show 7-day history", "Bar chart of your last 7 days on this page.",
-            { Prefs.feature(ctx, "history", true) }, { Prefs.setFeature(ctx, "history", it) })
-        FeatureRow("Most tried apps", "Counts which blocked apps you tried to open (also shown on this page).",
-            { Prefs.feature(ctx, "tempt", true) }, { Prefs.setFeature(ctx, "tempt", it) })
-        FeatureRow("Quick presets", "Study, Exam, Revision, Sprint buttons above (one tap sets everything).",
-            { Prefs.feature(ctx, "presets", true) }, { Prefs.setFeature(ctx, "presets", it) })
         FeatureRow("Long break every 4 rounds", "After 4 focus rounds the break is longer (15 min or more).",
             { Prefs.feature(ctx, "longbreak", false) }, { Prefs.setFeature(ctx, "longbreak", it) })
-        DndRow()
+        FeatureRow("Tick sound in breaks", "A soft tick every second while a Pomodoro break runs (media volume).",
+            { Prefs.tickSound(ctx) }, { Prefs.setTickSound(ctx, it) })
         NoiseRow()
+    }
+    FolderCard("Blocking", "$blocking of 4 on") {
+        FeatureRow("Block newly installed apps", "Apps installed after the session starts won't open, even in breaks.",
+            { Prefs.blockNewInstalls(ctx) }, { Prefs.setBlockNewInstalls(ctx, it) })
+        WebsiteRow()
         FeatureRow("Block YouTube Shorts", "Best-effort: pressing Back when the Shorts screen opens in YouTube. May stop working after app updates.",
             { Prefs.feature(ctx, "shorts", false) }, { Prefs.setFeature(ctx, "shorts", it) })
         FeatureRow("Block Instagram Reels", "Best-effort: pressing Back when the Reels screen opens in Instagram. May stop working after app updates.",
             { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
+    }
+    FolderCard("Focus & alerts", "$focus of 3 on") {
+        DndRow()
+        FeatureRow("Clock-change warning", "Notify if the phone clock is changed during a session.",
+            { Prefs.feature(ctx, "clock", true) }, { Prefs.setFeature(ctx, "clock", it) })
+        FeatureRow("Quick presets", "Study, Exam, Revision, Sprint buttons on the start screen.",
+            { Prefs.feature(ctx, "presets", true) }, { Prefs.setFeature(ctx, "presets", it) })
+    }
+    AutoTimerCard()
+    FolderCard("Progress", if (goal == 0) "Goal off" else "Goal " + (if (goal % 60 == 0) "${goal / 60} h" else "$goal min")) {
+        FeatureRow("Show 7-day history", "Bar chart of your last 7 days.",
+            { Prefs.feature(ctx, "history", true) }, { Prefs.setFeature(ctx, "history", it) })
+        FeatureRow("Most tried apps", "Counts which blocked apps you tried to open.",
+            { Prefs.feature(ctx, "tempt", true) }, { Prefs.setFeature(ctx, "tempt", it) })
         GoalRow()
-        SetupCheck()
+        if (Prefs.feature(ctx, "history", true)) HistoryCard()
+        if (Prefs.feature(ctx, "tempt", true)) TemptationCard()
     }
 }
 
@@ -86,7 +102,7 @@ private fun FeatureRow(title: String, desc: String, get: () -> Boolean, set: (Bo
 
 /** Zaroori permissions ki sthiti; jo band hai uske saamne Fix button. */
 @Composable
-private fun SetupCheck() {
+fun SetupCheck() {
     val ctx = LocalContext.current
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
@@ -157,5 +173,51 @@ private fun NoiseRow() {
         TextButton(onClick = { m = (m + 1) % 3; Prefs.setNoiseMode(ctx, m) }) {
             Text(listOf("Off", "Brown noise", "White noise")[m])
         }
+    }
+}
+
+@Composable
+private fun WebsiteRow() {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(Prefs.feature(ctx, "web", false)) }
+    var allowOnly by remember { mutableStateOf(Prefs.feature(ctx, "web_allow", false)) }
+    var editing by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Website block", fontWeight = FontWeight.Medium)
+                Text(
+                    "Reads the address bar in Chrome, Brave, Edge, Samsung Internet, Firefox, Opera and DuckDuckGo during focus time (not in breaks).",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            NexoSwitch(checked = on, onChange = { on = it; Prefs.setFeature(ctx, "web", it) })
+        }
+        if (on) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { allowOnly = !allowOnly; Prefs.setFeature(ctx, "web_allow", allowOnly) }) {
+                    Text(if (allowOnly) "Mode: only allow listed sites" else "Mode: block listed sites", fontSize = 13.sp)
+                }
+                TextButton(onClick = { text = Prefs.webListText(ctx, allowOnly); editing = true }) {
+                    Text("Edit sites", fontSize = 13.sp)
+                }
+            }
+        }
+    }
+    if (editing) {
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text(if (allowOnly) "Allowed sites" else "Blocked sites") },
+            text = {
+                Column {
+                    Text("One site per line, like youtube.com", fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { Prefs.setWebList(ctx, allowOnly, text); editing = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } }
+        )
     }
 }

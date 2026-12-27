@@ -46,10 +46,8 @@ fun AutoTimerCard() {
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    NexoCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Auto timers", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text("Starts by itself every day. Tap a time to change it.", fontSize = 13.sp, color = muted)
+    FolderCard("Auto timers", slots.count { it.on }.let { if (it == 0) "All off" else "$it on" }) {
+            Text("Starts by itself on the days you choose. Tap a time to change it.", fontSize = 13.sp, color = muted)
             slots.forEachIndexed { i, s ->
                 val next = Schedule.nextStart(s, System.currentTimeMillis())
                 val time = DateFormat.getTimeFormat(ctx).format(Date(next))
@@ -110,6 +108,5 @@ fun AutoTimerCard() {
                     Text("Next start: $day, $time", fontSize = 13.sp, color = muted)
                 }
             }
-        }
     }
 }
