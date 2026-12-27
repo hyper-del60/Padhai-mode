@@ -351,7 +351,7 @@ fun HomeScreen(
         }
         Column(Modifier.fillMaxSize()) {
             NexoHeader(TabTitles[tab], TabSubs[tab]) {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable { openAppInfo(ctx) }, contentAlignment = Alignment.Center) { GearIcon(Ink, 24.dp) }
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { openAppInfo(ctx) }, contentAlignment = Alignment.Center) { if (tab == 2) SlidersIcon(Muted) else GearIcon(Ink, 24.dp) }
             }
             key(tab) {
                 Column(
@@ -556,16 +556,23 @@ fun SessionScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (!serviceOn) SetupCard()
 
-            InfoChip {
-                Dot(Accent, 8.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(status, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                InfoChip {
+                    Dot(Accent, 8.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(status, fontSize = 12.sp, maxLines = 1)
+                }
+                InfoChip {
+                    ShieldIcon(Muted, 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("$blocked blocked", fontSize = 12.sp, color = Muted, maxLines = 1)
+                }
             }
 
             Prefs.pomodoroPhase(ctx)?.let { (isBreak, phaseLeft) ->
@@ -583,21 +590,23 @@ fun SessionScreen(
 
             TimerRing(fraction = fraction, timeText = fmtHms(left))
 
-            InfoChip {
-                ShieldIcon(Muted, 15.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("$blocked distractions blocked", fontSize = 13.sp, color = Muted)
-            }
+            Text(
+                "Focusing until " + android.text.format.DateFormat.getTimeFormat(ctx)
+                    .format(java.util.Date(System.currentTimeMillis() + left)),
+                fontSize = 13.sp,
+                color = Muted
+            )
 
             SessionSoundCard()
 
             NexoCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("Allowed Apps", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Allowed Apps \u2022 ${apps.size}", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     if (allowed.isEmpty()) {
                         Text(
                             "No apps allowed, so only the phone dialer will stay open.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontSize = 12.sp,
+                            color = Muted
                         )
                     }
                     apps.chunked(4).forEach { rowApps ->
@@ -672,34 +681,29 @@ fun SessionScreen(
     }
 }
 
-/** Session ke beech me awaaz band/chalu. BlockerService ye settings khud padhta rehta hai, isliye turant lagti hain. */
+/** Session ke beech me awaaz badlo. BlockerService ye settings khud padhta rehta hai, isliye turant lagti hain. */
 @Composable
 fun SessionSoundCard() {
     val ctx = LocalContext.current
-    var noise by remember { mutableStateOf(Prefs.noiseMode(ctx)) }
-    var tick by remember { mutableStateOf(Prefs.tickSound(ctx)) }
+    var sound by remember { mutableStateOf(Prefs.noiseMode(ctx)) }
     var alert by remember { mutableStateOf(Prefs.feature(ctx, "chime", true)) }
     NexoCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Sound", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text("Focus sound plays in focus time, also with the screen off (media volume).", fontSize = 12.sp, color = Muted)
-            listOf(listOf(0, 1, 2), listOf(3, 4)).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { i ->
-                        ProfileChip(FocusSoundNames[i].removeSuffix(" noise"), noise == i) {
-                            noise = i
-                            Prefs.setNoiseMode(ctx, i)
-                        }
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Soundscape", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0 to "Off", 4 to "Alpha binaural", 3 to "Singing bowl").forEach { (mode, label) ->
+                    ProfileChip(label, sound == mode) {
+                        sound = mode
+                        Prefs.setNoiseMode(ctx, mode)
                     }
                 }
             }
-            if (noise == 4) Text("Alpha binaural needs earphones.", fontSize = 12.sp, color = Muted)
-            SessionSoundSwitch("Tick sound in Pomodoro breaks", tick) {
-                tick = it
-                Prefs.setTickSound(ctx, it)
-            }
+            if (sound == 4) Text("Alpha binaural needs earphones.", fontSize = 12.sp, color = Muted)
             if (Prefs.isPomodoro(ctx)) {
-                SessionSoundSwitch("Focus / break alert", alert) {
+                SessionSoundSwitch("Focus alerts", alert) {
                     alert = it
                     Prefs.setFeature(ctx, "chime", it)
                 }
@@ -718,7 +722,7 @@ private fun SessionSoundSwitch(label: String, on: Boolean, onChange: (Boolean) -
 
 @Composable
 fun TimerRing(fraction: Float, timeText: String) {
-    Box(Modifier.size(248.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 14.dp.toPx()
             val pad = 12.dp.toPx() + stroke / 2f
@@ -774,23 +778,18 @@ fun AllowedAppTile(app: AppItem, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     Column(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(PanelHigh)
+            .border(1.dp, Line, RoundedCornerShape(14.dp))
             .clickable {
                 val launch = ctx.packageManager.getLaunchIntentForPackage(app.pkg)
                 if (launch != null) tryStart(ctx, launch)
             }
-            .padding(vertical = 4.dp),
+            .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Box(
-            Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(PanelHigh)
-                .border(1.dp, Line, RoundedCornerShape(18.dp)),
-            contentAlignment = Alignment.Center
-        ) { AppIcon(app.pkg, 34.dp) }
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { AppIcon(app.pkg, 34.dp) }
         Text(app.label, fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

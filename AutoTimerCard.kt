@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.TimePickerDialog
 import android.os.Build
 import android.text.format.DateFormat
-import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -21,6 +20,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Date
+import java.util.Calendar
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.delay
 
 /** Off -> 25 + 5 -> 25 + 2 -> 50 + 10 -> 45 + 15 -> Off */
 fun nextPomo(mode: Int): Int = when (mode) { 0 -> 1; 1 -> 3; 3 -> 4; 4 -> 5; else -> 0 }
@@ -33,6 +37,49 @@ fun pomoLabel(mode: Int): String = when (mode) {
     else -> "Off"
 }
 
+private val Violet = Color(0xFF8B5CF6)
+private val Lilac = Color(0xFFB9A2FF)
+private val Dim = Color(0xFF9A98A8)
+
+private fun durationLabel(m: Int): String =
+    if (m < 60) "${m}m" else if (m % 60 == 0) "${m / 60}h" else "${m / 60}h ${m % 60}m"
+
+private fun slotName(hour: Int): String = when (hour) {
+    in 4..11 -> "Morning study"
+    in 12..16 -> "Afternoon study"
+    in 17..21 -> "Evening study"
+    else -> "Night study"
+}
+
+private fun daysLabel(days: Int): String =
+    if (days == 127) "Daily"
+    else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").filterIndexed { b, _ -> days and (1 shl b) != 0 }.joinToString(", ")
+
+private fun pomoShort(mode: Int): String = when (mode) { 1 -> "25/5"; 3 -> "25/2"; 4 -> "50/10"; 5 -> "45/15"; else -> "" }
+
+@Composable
+private fun Pill(text: String, onClick: (() -> Unit)? = null) {
+    val base = Modifier.clip(CircleShape).background(Violet.copy(alpha = 0.16f)).border(1.dp, Violet.copy(alpha = 0.3f), CircleShape)
+    Text(
+        text,
+        (if (onClick != null) base.clickable(onClick = onClick) else base).padding(horizontal = 10.dp, vertical = 3.dp),
+        fontSize = 12.sp, color = Lilac, fontWeight = FontWeight.Medium, maxLines = 1
+    )
+}
+
+@Composable
+private fun TimerSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White, checkedTrackColor = Violet, checkedBorderColor = Violet,
+            uncheckedThumbColor = Dim, uncheckedTrackColor = Color(0xFF26262F), uncheckedBorderColor = Color(0xFF26262F)
+        )
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AutoTimerCard() {
     val ctx = LocalContext.current
@@ -44,73 +91,123 @@ fun AutoTimerCard() {
         slots[i] = s
         Schedule.save(ctx, i, s)
     }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var editing by remember { mutableStateOf(-1) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(15_000L); now = System.currentTimeMillis() } }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp).fillMaxWidth().nexoTile()) { Text("Starts by itself on the days you choose. Tap a time to change it.", fontSize = 13.sp, color = muted) } }
-            slots.forEachIndexed { i, s ->
-                NexoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val next = Schedule.nextStart(s, System.currentTimeMillis())
-                val time = DateFormat.getTimeFormat(ctx).format(Date(next))
-                Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        Modifier.weight(1f).clickable {
-                            TimePickerDialog(
-                                ctx,
-                                { _, h, m -> update(i, slots[i].copy(hour = h, minute = m)) },
-                                s.hour, s.minute, DateFormat.is24HourFormat(ctx)
-                            ).show()
+    fun timeText(ms: Long): String = DateFormat.getTimeFormat(ctx).format(Date(ms))
+    val nextUp = slots.indices.filter { slots[it].on }.minByOrNull { Schedule.nextStart(slots[it], now) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val bannerShape = RoundedCornerShape(18.dp)
+        Row(
+            Modifier.fillMaxWidth().clip(bannerShape).background(Color(0xFF1A1A20))
+                .border(1.dp, Color(0x22FFFFFF), bannerShape).padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(Violet))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                if (nextUp == null) "No timer is on"
+                else "Next up: ${slotName(slots[nextUp].hour)} \u2022 ${timeText(Schedule.nextStart(slots[nextUp], now))}",
+                Modifier.weight(1f).padding(end = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium
+            )
+            Pill("${slots.count { it.on }} active")
+        }
+        Spacer(Modifier.height(2.dp))
+
+        slots.indices.sortedBy { slots[it].hour * 60 + slots[it].minute }.forEach { i ->
+            val s = slots[i]
+            val highlight = i == nextUp
+            val skipped = s.on && s.skipDay >= Schedule.startOfDay(now)
+            val shape = RoundedCornerShape(22.dp)
+            val clock = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, s.hour); set(Calendar.MINUTE, s.minute) }.timeInMillis
+            val parts = timeText(clock).split(' ', '\u202F', '\u00A0', limit = 2)
+            Row(
+                Modifier.fillMaxWidth().clip(shape)
+                    .background(if (highlight) Color(0xFF221D33) else Color(0xFF1A1A20))
+                    .border(1.dp, if (highlight) Violet.copy(alpha = 0.55f) else Color(0x22FFFFFF), shape)
+                    .clickable { editing = i }
+                    .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(parts[0], Modifier.alignByBaseline(), fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                        if (parts.size > 1) {
+                            Text(" " + parts[1], Modifier.alignByBaseline(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                         }
-                    ) {
-                        Text(when (s.hour) { in 4..11 -> "Morning study"; in 12..16 -> "Afternoon study"; in 17..21 -> "Evening study"; else -> "Night study" }, fontSize = 13.sp, color = muted)
-                        Text(time, fontSize = 40.sp, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Pill(durationLabel(s.duration))
                     }
-                    NexoSwitch(checked = s.on, onChange = { on ->
-                        if (on && Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        update(i, s.copy(on = on))
-                    })
-                }
-                Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { update(i, s.copy(duration = (s.duration - 15).coerceAtLeast(15))) }) { Text("\u2212", fontSize = 20.sp) }
-                    Text("${s.duration} min")
-                    TextButton(onClick = { update(i, s.copy(duration = (s.duration + 15).coerceAtMost(180))) }) { Text("+", fontSize = 20.sp) }
-                    Spacer(Modifier.weight(1f))
-                    Text("Strict", fontSize = 13.sp, color = muted)
-                    Spacer(Modifier.width(8.dp))
-                    NexoSwitch(checked = s.strict, onChange = { update(i, s.copy(strict = it)) })
-                }
-                Row(Modifier.fillMaxWidth().nexoTile(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    "MTWTFSS".forEachIndexed { b, ch ->
-                        val on = (s.days and (1 shl b)) != 0
-                        Box(
-                            Modifier.size(32.dp).clip(CircleShape)
-                                .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable {
-                                    val nd = s.days xor (1 shl b)
-                                    if (nd != 0) update(i, s.copy(days = nd))
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(ch.toString(), fontSize = 13.sp, color = if (on) MaterialTheme.colorScheme.onPrimary else muted)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            listOf(slotName(s.hour), daysLabel(s.days), if (s.strict) "Strict" else "", pomoShort(s.pomo))
+                                .filter { it.isNotEmpty() }.joinToString(" \u2022 "),
+                            fontSize = 13.sp, color = Dim
+                        )
+                        if (highlight || skipped) {
+                            Pill(if (skipped) "Undo skip" else "Skip") {
+                                val day = if (skipped) 0L else Schedule.startOfDay(Schedule.nextStart(s, now))
+                                update(i, s.copy(skipDay = day))
+                            }
                         }
                     }
                 }
-                Column(Modifier.fillMaxWidth().nexoTile(4.dp)) {
-                if (s.on) {
-                    val skipActive = s.skipDay >= Schedule.startOfDay(System.currentTimeMillis())
-                    TextButton(onClick = { update(i, s.copy(skipDay = if (skipActive) 0L else Schedule.startOfDay(next))) }) {
-                        Text(if (skipActive) "Undo skip" else "Skip next run", fontSize = 13.sp)
-                    }
+                TimerSwitch(s.on) { on ->
+                    if (on && Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    update(i, s.copy(on = on))
                 }
-                TextButton(onClick = { update(i, s.copy(pomo = nextPomo(s.pomo))) }) {
-                    Text("Pomodoro: " + pomoLabel(s.pomo), fontSize = 13.sp)
-                }
-                if (s.on) {
-                    val day = if (DateUtils.isToday(next)) "today" else android.text.format.DateFormat.format("EEE", next).toString()
-                    Text("Next start: $day, $time", fontSize = 13.sp, color = muted)
-                }
-                }
-                } }
             }
+        }
+    }
+
+    if (editing >= 0) {
+        val i = editing
+        val s = slots[i]
+        AlertDialog(
+            onDismissRequest = { editing = -1 },
+            title = { Text("Edit timer") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TextButton(onClick = {
+                        TimePickerDialog(
+                            ctx,
+                            { _, h, m -> update(i, slots[i].copy(hour = h, minute = m)) },
+                            s.hour, s.minute, DateFormat.is24HourFormat(ctx)
+                        ).show()
+                    }) {
+                        val clock = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, s.hour); set(Calendar.MINUTE, s.minute) }.timeInMillis
+                        Text(timeText(clock), fontSize = 32.sp, color = Lilac)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Duration", Modifier.weight(1f))
+                        TextButton(onClick = { update(i, s.copy(duration = (s.duration - 15).coerceAtLeast(15))) }) { Text("\u2212", fontSize = 20.sp) }
+                        Text(durationLabel(s.duration))
+                        TextButton(onClick = { update(i, s.copy(duration = (s.duration + 15).coerceAtMost(180))) }) { Text("+", fontSize = 20.sp) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Strict", Modifier.weight(1f))
+                        TimerSwitch(s.strict) { update(i, s.copy(strict = it)) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        "MTWTFSS".forEachIndexed { b, ch ->
+                            val on = (s.days and (1 shl b)) != 0
+                            Box(
+                                Modifier.size(32.dp).clip(CircleShape)
+                                    .background(if (on) Violet else Color(0xFF26262F))
+                                    .clickable {
+                                        val nd = s.days xor (1 shl b)
+                                        if (nd != 0) update(i, s.copy(days = nd))
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) { Text(ch.toString(), fontSize = 13.sp, color = if (on) Color.White else Dim) }
+                        }
+                    }
+                    TextButton(onClick = { update(i, s.copy(pomo = nextPomo(s.pomo))) }) { Text("Pomodoro: " + pomoLabel(s.pomo)) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { editing = -1 }) { Text("Done") } }
+        )
     }
 }

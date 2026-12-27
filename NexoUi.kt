@@ -77,12 +77,16 @@ fun NexoHeader(title: String, sub: String, action: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(20.dp, 16.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                NexoLogo()
-                Spacer(Modifier.width(10.dp))
+                if (title != TabTitles[2]) {
+                    NexoLogo()
+                    Spacer(Modifier.width(10.dp))
+                }
                 Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             }
-            Text(sub, fontSize = 13.sp, color = Dim, modifier = Modifier.padding(top = 4.dp))
-            WallpaperChips()
+            if (title != TabTitles[2]) {
+                Text(sub, fontSize = 13.sp, color = Dim, modifier = Modifier.padding(top = 4.dp))
+                WallpaperChips()
+            }
         }
         action()
     }
@@ -114,7 +118,7 @@ fun NexoTabBar(selected: Int, onSelect: (Int) -> Unit) {
         .background(Color(0xEE161522)).border(1.dp, Edge, shape).padding(6.dp)) {
         listOf("Focus", "Rules", "Timers", "Stats").forEachIndexed { i, name ->
             val on = i == selected
-            val tint = if (on) Color.White else Dim
+            val tint = if (on) Lilac else Dim
             Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(if (on) Lilac.copy(alpha = 0.2f) else Color.Transparent)
                 .clickable { onSelect(i) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Canvas(Modifier.size(20.dp)) {
@@ -122,10 +126,21 @@ fun NexoTabBar(selected: Int, onSelect: (Int) -> Unit) {
                     val st = Stroke(1.7f * u, cap = StrokeCap.Round)
                     fun line(a: Float, b: Float, c: Float, d: Float) = drawLine(tint, Offset(a * u, b * u), Offset(c * u, d * u), 1.7f * u, StrokeCap.Round)
                     when (i) {
-                        0 -> { drawCircle(tint, 8f * u, style = st); line(10f, 5.5f, 10f, 10f); line(10f, 10f, 13f, 12f) }
-                        1 -> drawPath(Path().apply { moveTo(10 * u, 2 * u); lineTo(17 * u, 5 * u); quadraticBezierTo(17 * u, 15 * u, 10 * u, 18 * u); quadraticBezierTo(3 * u, 15 * u, 3 * u, 5 * u); close() }, tint, style = st)
-                        2 -> { drawRoundRect(tint, Offset(3 * u, 4 * u), Size(14 * u, 13 * u), CornerRadius(3 * u), style = st); line(3f, 8.5f, 17f, 8.5f); line(7f, 2f, 7f, 5f); line(13f, 2f, 13f, 5f) }
-                        else -> { line(5f, 16f, 5f, 10f); line(10f, 16f, 10f, 4f); line(15f, 16f, 15f, 8f) }
+                        // Stopwatch
+                        0 -> { drawArc(tint, -60f, 330f, false, Offset(2 * u, 2 * u), Size(16 * u, 16 * u), style = st); line(10f, 10f, 7f, 7f) }
+                        // Checklist
+                        1 -> { drawCircle(tint, 3f * u, Offset(5 * u, 5 * u), style = st); drawCircle(tint, 3f * u, Offset(5 * u, 15 * u), style = st); line(11f, 5f, 18f, 5f); line(11f, 15f, 18f, 15f) }
+                        // Ghadi: chune hue tab par bhari hui
+                        2 -> {
+                            val hand = if (on) Color(0xFF221D33) else tint
+                            if (on) drawCircle(tint, 9f * u) else drawCircle(tint, 8f * u, style = st)
+                            drawLine(hand, Offset(10 * u, 5 * u), Offset(10 * u, 10 * u), 1.7f * u, StrokeCap.Round)
+                            drawLine(hand, Offset(10 * u, 10 * u), Offset(6.5f * u, 10 * u), 1.7f * u, StrokeCap.Round)
+                        }
+                        // Bar chart
+                        else -> listOf(1.5f to 9f, 8f to 3f, 14.5f to 6f).forEach { (x, y) ->
+                            drawRoundRect(tint, Offset(x * u, y * u), Size(4 * u, (18f - y) * u), CornerRadius(u), style = st)
+                        }
                     }
                 }
                 Text(name, fontSize = 12.sp, color = tint)
@@ -159,4 +174,17 @@ fun Modifier.nexoTile(pad: Dp = 12.dp): Modifier {
     return clip(shape).background(Color(0x14FFFFFF))
         .border(1.dp, Brush.linearGradient(listOf(Color(0x80B4A5FF), Color(0x1AFFFFFF), Color(0x4D9F8CFF))), shape)
         .padding(pad)
+}
+
+/** Timers screen ke upar wala sliders icon. */
+@Composable
+fun SlidersIcon(tint: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val u = size.width / 20f
+        listOf(4f to 13f, 10f to 6f, 16f to 12f).forEach { (y, x) ->
+            drawLine(tint, Offset(2 * u, y * u), Offset(18 * u, y * u), 1.6f * u, StrokeCap.Round)
+            drawCircle(Color(0xFF06060C), 2.4f * u, Offset(x * u, y * u))
+            drawCircle(tint, 2.4f * u, Offset(x * u, y * u), style = Stroke(1.6f * u))
+        }
+    }
 }
