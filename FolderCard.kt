@@ -12,31 +12,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Folder jaisa card: header par tap karo to andar ki cheezein khulti hain, dobara tap karo to band. */
+/** Glass card: title, daayin taraf summary, andar ki cheezein hamesha khuli. */
 @Composable
 fun FolderCard(title: String, summary: String = "", content: @Composable ColumnScope.() -> Unit) {
-    var open by rememberSaveable(title) { mutableStateOf(false) }
     NexoCard(Modifier.fillMaxWidth()) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().clickable { open = !open }.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    if (summary.isNotEmpty()) {
-                        Text(summary, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Text(if (open) "\u25B4" else "\u25BE", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(summary, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
             }
-            AnimatedVisibility(visible = open) {
-                Column(
-                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    content = content
-                )
-            }
+            content()
         }
     }
 }

@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = NexoColors, shapes = NexoShapes) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App(resumed) }
+                NexoBackground { Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = Ink) { App(resumed) } }
             }
         }
     }
@@ -129,13 +129,14 @@ private val NexoShapes = Shapes(
 @Composable
 fun NexoCard(
     modifier: Modifier = Modifier,
-    color: Color = Panel,
+    color: Color = Color(0xD9111118),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
         modifier = modifier,
+        shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = color, contentColor = Ink),
-        border = BorderStroke(1.dp, Line),
+        border = BorderStroke(1.dp, Color(0x22FFFFFF)),
         content = content
     )
 }
@@ -338,28 +339,18 @@ fun HomeScreen(
             onStopRequest = { confirmStop = true }
         )
     } else {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Nexo", fontSize = 40.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable { openAppInfo(ctx) },
-                    contentAlignment = Alignment.Center
-                ) { GearIcon(Ink, 26.dp) }
+        var tab by rememberSaveable { mutableStateOf(0) }
+        Column(Modifier.fillMaxSize()) {
+            NexoHeader(TabTitles[tab], TabSubs[tab]) {
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { openAppInfo(ctx) }, contentAlignment = Alignment.Center) { GearIcon(Ink, 24.dp) }
             }
-            Text(
-                "While you study, only the apps you choose will open.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
+            key(tab) {
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    when (tab) {
+                        0 -> {
             StatsCard(
                 todayMs = todayMs,
                 monthMs = monthMs,
@@ -368,35 +359,11 @@ fun HomeScreen(
             )
 
             if (!serviceOn) SetupCard()
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Study Profile",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StudyProfiles.forEach { p -> ProfileChip(p, p == profile) { onProfile(p) } }
-                }
-            }
-
-            Column(
-                Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text("Study time", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    "${minutes.toInt()} min",
-                    fontSize = 52.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+            NexoCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    DialRing(minutes / 180f, "${minutes.toInt()} min", profile) {
+                        TextButton(onClick = { onPomodoro(nextPomo(pomodoro)) }) { Text("Pomo: " + pomoLabel(pomodoro)) }
+                    }
             StudySlider(minutes, onMinutes)
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -414,69 +381,6 @@ fun HomeScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink),
                         contentPadding = PaddingValues(0.dp)
                     ) { Text("$m min", fontSize = 14.sp) }
-                }
-            }
-
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Pomodoro", fontWeight = FontWeight.Medium)
-                    Text(
-                        "Tap to switch: Off, 25 + 5, 25 + 2, 50 + 10 or 45 + 15 min. Apps open in breaks.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                TextButton(onClick = { onPomodoro(nextPomo(pomodoro)) }) { Text(pomoLabel(pomodoro)) }
-            }
-
-            if (Prefs.feature(ctx, "presets", true)) {
-                PresetsRow(minutes.toInt(), strict, pomodoro) { m, s, p ->
-                    onMinutes(m.toFloat())
-                    onStrict(s)
-                    onPomodoro(p)
-                }
-            }
-            NexoCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("Session rules", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Allowed apps", fontWeight = FontWeight.Medium)
-                            Text(
-                                if (allowedCount == 0) "No apps chosen yet" else "$allowedCount chosen",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Button(
-                            onClick = onPick,
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Accent,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) { Text("Choose") }
-                    }
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(Line)
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp)
-                        ) {
-                            Text("Strict mode", fontWeight = FontWeight.Medium)
-                            Text(
-                                "Can't stop session early; settings & uninstall blocked",
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        NexoSwitch(checked = strict, onChange = onStrict)
-                    }
                 }
             }
 
@@ -521,12 +425,91 @@ fun HomeScreen(
                 )
             }
 
-            SettingsFolders(pomodoro)
-            FolderCard("Setup & tools", if (serviceOn && batteryOk) "All good" else "Needs attention") {
-                SetupCheck()
-                BackgroundRow(batteryOk)
-                GuardLogButton()
+                }
             }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Study Profile",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StudyProfiles.forEach { p -> ProfileChip(p, p == profile) { onProfile(p) } }
+                }
+            }
+
+            if (Prefs.feature(ctx, "presets", true)) {
+                PresetsRow(minutes.toInt(), strict, pomodoro) { m, s, p ->
+                    onMinutes(m.toFloat())
+                    onStrict(s)
+                    onPomodoro(p)
+                }
+            }
+                        }
+                        1 -> {
+            NexoCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("Session rules", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Allowed apps", fontWeight = FontWeight.Medium)
+                            Text(
+                                if (allowedCount == 0) "No apps chosen yet" else "$allowedCount chosen",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Button(
+                            onClick = onPick,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Accent,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) { Text("Choose") }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Line)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
+                            Text("Strict mode", fontWeight = FontWeight.Medium)
+                            Text(
+                                "Can't stop session early; settings & uninstall blocked",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        NexoSwitch(checked = strict, onChange = onStrict)
+                    }
+                }
+            }
+
+            SettingsFolders(pomodoro, 1)
+                        }
+                        2 -> SettingsFolders(pomodoro, 2)
+                        else -> {
+                            SettingsFolders(pomodoro, 3)
+                            FolderCard("Setup & tools", if (serviceOn && batteryOk) "All good" else "Needs attention") {
+                                SetupCheck()
+                                BackgroundRow(batteryOk)
+                                GuardLogButton()
+                            }
+                        }
+                    }
+                }
+            }
+            NexoTabBar(tab) { tab = it }
         }
     }
 
