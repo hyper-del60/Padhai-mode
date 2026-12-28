@@ -1,0 +1,29 @@
+name: Purani files saaf karo
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  safai:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Purani files hatao
+        run: |
+          list() {
+            { ls *.kt AndroidManifest*.xml 2>/dev/null || true; } | while read -r f; do
+              base=$(echo "$f" | sed -E 's/ \([0-9]+\)(\.[a-z]+)$/\1/')
+              n=$(echo "$f" | sed -nE 's/.* \(([0-9]+)\)\.[a-z]+$/\1/p')
+              t=$(git log -1 --format=%ct -- "$f")
+              echo "${t:-0}|${n:-0}|$base|$f"
+            done | sort -t'|' -k1,1n -k2,2n
+          }
+          # Har naam ki wahi file rakho jo build me lagti hai (sabse nayi), baaki hatao
+          list | awk -F'|' '{ if ($3 in keep) print keep[$3]; keep[$3]=$4 }' > /tmp/purani.txt
+          while read -r f; do git rm -q -- "$f"; echo "hataya: $f"; done < /tmp/purani.txt
+          git diff --cached --quiet && { echo "Kuchh purana nahi mila"; exit 0; }
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git commit -qm "Purani duplicate files hatayi"
+          git push
