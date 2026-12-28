@@ -17,6 +17,7 @@ import android.graphics.Rect
 import android.os.PowerManager
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -67,6 +68,21 @@ class BlockerService : AccessibilityService() {
                     Toast.makeText(s, "Emergency time is over.", Toast.LENGTH_SHORT).show()
                 }
             }, 60_500L)
+        }
+
+        /** Jaane-pehchane browsers (VPN me ye hamesha andar rehte hain). */
+        val knownBrowsers = setOf(
+            "com.android.chrome", "com.chrome.beta", "com.brave.browser", "com.microsoft.emmx", "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox", "org.mozilla.fenix", "com.opera.browser", "com.duckduckgo.mobile.android",
+            "com.heytap.browser", "com.coloros.browser", "com.nearme.browser", "com.oppo.browser"
+        )
+
+        /** DNS VPN ke liye: kya ye site abhi block honi chahiye? */
+        fun hostBlocked(host: String): Boolean = instance?.hostBlockedNow(host.removePrefix("www.")) ?: false
+
+        /** VPN ne ek blocked site pakdi: wo app abhi samne browser hai to Home bhejo aur use band karo. */
+        fun onDnsBlocked(host: String, pkg: String?) {
+            instance?.dnsHit(host, pkg)
         }
 
         fun goHome() {
@@ -124,18 +140,28 @@ class BlockerService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            // Browser me page badalte hi address turant jaancho, 250ms wale check ka intezaar nahi.
+            val p = event.packageName?.toString() ?: return
+            if (p != packageName && Prefs.feature(this, "web", false) && Prefs.isActive(this) && isBrowser(p)) {
+                checkWebsite(p, Prefs.breakLeftMs(this) > 0L, quick = true)
+            }
+            return
+        }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            syncVpn()
             guardWindows()
             return
         }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-            blockPrivateClick(event)
+            if (!blockSiteTap(event)) blockPrivateClick(event)
             return
         }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val reactMs = SystemClock.uptimeMillis() - event.eventTime
         Schedule.runDue(this)
         if (!Prefs.isActive(this)) return
+        vpnOnBrowserEvent(event)
         guardWindows()
 
         val pkg = event.packageName?.toString() ?: return
@@ -207,6 +233,90 @@ class BlockerService : AccessibilityService() {
         set
     }
 
+    private fun hostBlockedNow(host: String): Boolean {
+        if (!Prefs.isActive(this)) return false
+        val webOn = Prefs.feature(this, "web", false)
+        val adultOn = Prefs.feature(this, "web_adult", true)
+        val allowOnly = webOn && Prefs.feature(this, "web_allow", false)
+        if (adultOn && isAdult(host)) return true
+        if (!webOn || Prefs.breakLeftMs(this) > 0L) return false
+        // "Sirf ye sites" mode me DNS par poori allow-list nahi chalti (allowed site ke CDN bhi band ho jaate),
+        // isliye yahan jaane-pehchane social/video aur proxy sites band; baaki address bar se band hoti hain.
+        if (allowOnly) return !inList(host, webSites(true)) && inList(host, distractingSites + proxySites)
+        val sites = webSites(false) + (if (Prefs.feature(this, "web_social", false)) distractingSites else emptyList()) + proxySites
+        return inList(host, sites)
+    }
+
+    private var lastDnsKickAt = 0L
+
+    private fun dnsHit(host: String, pkg: String?) {
+        GuardLog.add("DNS", host, "VPN ne block kiya" + (if (pkg != null) " ($pkg)" else ""))
+        // "Sirf allowed" mode me allowed page ke andar lage social widget ki wajah se browser band nahi karte.
+        if (Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false) && !isAdult(host)) return
+        val now = SystemClock.elapsedRealtime()
+        if (pkg == null || pkg == packageName || now - lastDnsKickAt < 3000L) return
+        if (!isBrowser(pkg) || pkg != lastRealPkg) return
+        lastDnsKickAt = now
+        handler.post {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            Toast.makeText(this, "Website blocked: $host", Toast.LENGTH_SHORT).show()
+            handler.postDelayed({
+                try { getSystemService(ActivityManager::class.java).killBackgroundProcesses(pkg) } catch (_: Exception) { }
+            }, 900L)
+        }
+    }
+
+    // ---- DNS VPN: session ke saath, ya (switch ON ho to) sirf tab jab browser screen par ho ----
+    private var lastVpnStartAt = 0L
+    private var lastBrowserScanAt = 0L
+    private var browserSeenAt = 0L
+
+    private fun syncVpn() {
+        val now = SystemClock.elapsedRealtime()
+        var want = Prefs.feature(this, "web_vpn", false) && Prefs.isActive(this) &&
+            (Prefs.feature(this, "web", false) || Prefs.feature(this, "web_adult", true))
+        if (want && Prefs.feature(this, "web_vpn_browser", false)) {
+            if (now - lastBrowserScanAt >= 100L) {
+                lastBrowserScanAt = now
+                if (browserOnScreen()) browserSeenAt = now
+            }
+            // Notification shade jaise pal bhar ke badlav par VPN baar baar band-chalu na ho, isliye 4 sec rukte hain.
+            want = browserSeenAt != 0L && now - browserSeenAt < 4000L
+        }
+        if (want == DnsBlockService.running) return
+        try {
+            if (want) {
+                if (now - lastVpnStartAt < 3000L) return
+                lastVpnStartAt = now
+                if (android.net.VpnService.prepare(this) == null) startService(Intent(this, DnsBlockService::class.java))
+                else GuardLog.add("DNS", "vpn", "VPN ki permission nahi mili: Features me switch dobara chalao")
+            } else {
+                // Chalti VPN stopService se band nahi hoti (system usse juda rehta hai), isliye band karne ka sandesh bhejte hain.
+                startService(Intent(this, DnsBlockService::class.java).setAction(DnsBlockService.ACTION_STOP))
+            }
+        } catch (e: Exception) {
+            GuardLog.add("DNS", "vpn", "VPN start/stop fail: " + e.javaClass.simpleName)
+        }
+    }
+
+    /** Browser ka window khulne ki khabar aate hi VPN chalu, agle check ka intezaar nahi. */
+    private fun vpnOnBrowserEvent(event: AccessibilityEvent) {
+        if (!Prefs.feature(this, "web_vpn_browser", false) || !Prefs.feature(this, "web_vpn", false)) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || !isBrowser(pkg) || verdict(pkg).first) return
+        browserSeenAt = SystemClock.elapsedRealtime()
+        syncVpn()
+    }
+
+    /** Koi browser (jo abhi block nahi hai) screen par hai? Split-screen aur floating window bhi ginte hain. */
+    private fun browserOnScreen(): Boolean {
+        if (!getSystemService(PowerManager::class.java).isInteractive) return false
+        return snapshot().any {
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.pkg.isNotEmpty() && it.pkg != packageName &&
+                isBrowser(it.pkg) && !verdict(it.pkg).first
+        }
+    }
+
     private fun isNewInstall(pkg: String): Boolean {
         val start = Prefs.sessionStartMs(this)
         if (start <= 0L) return false
@@ -246,7 +356,9 @@ class BlockerService : AccessibilityService() {
         override fun run() {
             val active = Prefs.isActive(this@BlockerService)
             syncDnd()
+            syncVpn()
             syncNoise()
+            syncContentEvents(active && Prefs.feature(this@BlockerService, "web", false))
             if (active) {
                 val br = Prefs.breakLeftMs(this@BlockerService) > 0L
                 val prev = chimeState
@@ -268,6 +380,18 @@ class BlockerService : AccessibilityService() {
 
     private var chimeState: Boolean? = null
 
+    private var contentEvents = false
+
+    /** Page ke andar ke badlav ki khabar sirf session + website block me mangwate hain (battery bachti hai). */
+    private fun syncContentEvents(want: Boolean) {
+        if (want == contentEvents) return
+        val info = serviceInfo ?: return
+        val flag = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        info.eventTypes = if (want) info.eventTypes or flag else info.eventTypes and flag.inv()
+        serviceInfo = info
+        contentEvents = want
+    }
+
     /** Focus <-> break badalte hi notification (awaaz + vibration), break me ek chhota tip bhi. */
     private var lastWarnAt = 0L
     private var wake: PowerManager.WakeLock? = null
@@ -283,18 +407,9 @@ class BlockerService : AccessibilityService() {
         }
     }
 
-    /** ALARM stream: Do Not Disturb me bhi sunai deta hai. */
-    private fun beep(volume: Int, ms: Int) {
-        try {
-            val t = android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, volume)
-            t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, ms)
-            handler.postDelayed({ t.release() }, ms + 150L)
-        } catch (_: Exception) {
-        }
-    }
-
+    /** Focus/break badalne aur session khatm hone wala lamba, zor ka alert. */
     private fun strongAlert() {
-        beep(100, 1500)
+        LoudAlert.play(this, 5, 350, 150)
         try {
             getSystemService(android.os.Vibrator::class.java).vibrate(
                 android.os.VibrationEffect.createWaveform(longArrayOf(0, 800, 200, 800, 200, 800), intArrayOf(0, 255, 0, 255, 0, 255), -1),
@@ -304,14 +419,14 @@ class BlockerService : AccessibilityService() {
         }
     }
 
-    /** Focus, break ya session khatm hone se 1 minute pehle har 3 second halki beep. */
+    /** Focus, break ya session khatm hone se 1 minute pehle har 3 second zor ki do beep. */
     private fun endWarning() {
         val rem = Prefs.remainingMs(this)
         val left = minOf(Prefs.pomodoroPhase(this)?.second ?: rem, rem)
         val now = SystemClock.elapsedRealtime()
         if (left !in 1L..60_000L || now - lastWarnAt < 3000L) return
         lastWarnAt = now
-        beep(35, 200)
+        LoudAlert.play(this, 2, 180, 120)
     }
 
     private fun phaseAlert(isBreak: Boolean) {
@@ -572,15 +687,17 @@ class BlockerService : AccessibilityService() {
     private fun inList(host: String, sites: List<String>): Boolean =
         sites.any { host == it || host.endsWith(".$it") }
 
-    private fun checkWebsite(pkg: String, inBreak: Boolean) {
+    private var lastQuickWebAt = 0L
+
+    private fun checkWebsite(pkg: String, inBreak: Boolean, quick: Boolean = false) {
         val webOn = Prefs.feature(this, "web", false)
         val adultOn = Prefs.feature(this, "web_adult", true)
         if (!webOn && !adultOn) return
         val now = SystemClock.elapsedRealtime()
         // Block karne ke baad page badalne ka thoda time do.
-        if (now - lastWebCheckAt < 200L || now - lastWebBlockAt < 1500L) return
+        if (now - (if (quick) lastQuickWebAt else lastWebCheckAt) < (if (quick) 60L else 200L) || now - lastWebBlockAt < 1500L) return
         if (!isBrowser(pkg) && pkg !in inAppBrowsers) return
-        lastWebCheckAt = now
+        if (quick) lastQuickWebAt = now else lastWebCheckAt = now
         val root = try { rootInActiveWindow } catch (e: Exception) { null } ?: return
         if (root.packageName?.toString() != pkg) return
         val bar = urlBarIds[pkg]?.firstNotNullOfOrNull { root.findAccessibilityNodeInfosByViewId("$pkg:id/$it").firstOrNull() }
@@ -588,6 +705,8 @@ class BlockerService : AccessibilityService() {
         var found = bar?.text?.toString()?.let { siteHost(it) }
         var title = ""
         var barText = ""
+        // Tez check sirf address bar dekhta hai; poora page wala check 250ms wale chakkar me hota hai.
+        if (found == null && quick) return
         if (found == null) {
             val page = scanPage(root)
             if (page.bars.any { it.isFocused }) return
@@ -604,7 +723,16 @@ class BlockerService : AccessibilityService() {
         val allowOnly = webOn && Prefs.feature(this, "web_allow", false)
         val userSites = if (webOn) webSites(allowOnly) else emptyList()
         val blockSites = if (!webOn || allowOnly) emptyList()
-        else userSites + (if (Prefs.feature(this, "web_social", true)) distractingSites else emptyList()) + proxySites
+        else userSites + (if (Prefs.feature(this, "web_social", false)) distractingSites else emptyList()) + proxySites
+        // Phone wale "Browser" me address nahi dikhta, to "sirf allowed sites" mode me use band hi rakhte hain.
+        if (found == null && allowOnly && !inBreak && pkg in phoneBrowsers) {
+            lastWebBlockAt = now
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            GuardLog.add("BLOCK", pkg, "sirf allowed sites: is browser me address nahi dikhta")
+            Prefs.addBlocked(this)
+            Toast.makeText(this, "Use Chrome: this browser hides the site address", Toast.LENGTH_LONG).show()
+            return
+        }
         // realme Browser address bar me URL ki jagah page ka naam dikhata hai, to naam se pehchano
         if (found == null && pkg in phoneBrowsers && !inBreak) {
             val seen = "$barText $title".lowercase()
@@ -635,7 +763,7 @@ class BlockerService : AccessibilityService() {
         val again = host == lastWebHost && now - lastWebBlockAt < 4000L
         lastWebHost = host
         lastWebBlockAt = now
-        val safe = if (allowOnly && !inBreak) userSites.firstOrNull { !isAdult(it) }
+        val safe = if (allowOnly && !inBreak) userSites.firstOrNull { !isAdult(it) && pkg !in phoneBrowsers }
         else listOf("google.com", "duckduckgo.com", "bing.com").firstOrNull { !inList(it, blockSites) }
         var moved = false
         if (!again && safe != null) {
@@ -667,6 +795,29 @@ class BlockerService : AccessibilityService() {
         "twitter.com" to listOf("x.com"),
         "x.com" to listOf("twitter.com")
     )
+
+    /** realme Browser ke home wale shortcut (Instagram, YT Shorts...) par tap karte hi wapas. */
+    private fun blockSiteTap(event: AccessibilityEvent): Boolean {
+        val pkg = event.packageName?.toString() ?: return false
+        if (pkg !in phoneBrowsers || !Prefs.isActive(this) || Prefs.breakLeftMs(this) > 0L) return false
+        if (!Prefs.feature(this, "web", false) || Prefs.feature(this, "web_allow", false)) return false
+        val t = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).trim().lowercase()
+        if (t.isEmpty() || t.length > 60) return false
+        GuardLog.add("WEB", pkg, "tap: $t")
+        val sites = webSites(false) + (if (Prefs.feature(this, "web_social", false)) distractingSites else emptyList())
+        val site = sites.firstOrNull {
+            val brand = it.substringBefore('.')
+            brand.length >= 4 && (Regex("^${Regex.escape(brand)}\\b").containsMatchIn(t) || (brand == "youtube" && t.startsWith("yt ")))
+        }
+        val privateMode = "incognito" in t || "private" in t
+        if (site == null && !privateMode) return false
+        // shortcut se khula page Back se band; private mode me Home
+        handler.postDelayed({ performGlobalAction(if (privateMode) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK) }, 400L)
+        GuardLog.add("BLOCK", pkg, "tap block: " + (site ?: "private mode"))
+        Prefs.addBlocked(this)
+        Toast.makeText(this, "Blocked: " + (site ?: "private mode"), Toast.LENGTH_SHORT).show()
+        return true
+    }
 
     private fun blockPrivateClick(event: AccessibilityEvent) {
         if (!Prefs.isActive(this)) return
@@ -1133,3 +1284,94 @@ private fun bowlLoop(): DoubleArray {
 /** 2 second ki seedhi tone (poore chakkar, isliye loop me "tak" nahi). */
 private fun toneLoop(hz: Double): DoubleArray =
     DoubleArray(FOCUS_RATE * 2) { 0.3 * Math.sin(2 * Math.PI * hz * it / FOCUS_RATE) }
+
+/**
+ * Zor wala alert. ToneGenerator ka BEEP2 bas 35ms ki do "tik" tha, isliye awaaz dheemi lagti thi.
+ * Ab awaaz yahin banti hai, aur bajte waqt alarm volume poora karke baad me pehle jaisa kar dete hain.
+ * Earphone lage hon to volume nahi badhate (kaan ke liye).
+ */
+object LoudAlert {
+    private const val RATE = 44100
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private var track: AudioTrack? = null
+    private var oldVolume = -1
+    private var finish: Runnable? = null
+
+    fun samples(pulses: Int, onMs: Int, gapMs: Int): ShortArray {
+        val on = RATE * onMs / 1000
+        val gap = RATE * gapMs / 1000
+        val fade = RATE / 200 // 5ms, taaki "khat" na ho
+        val out = ShortArray(pulses * (on + gap))
+        for (p in 0 until pulses) {
+            for (i in 0 until on) {
+                // 2000 aur 2600 Hz baari baari: phone speaker aur kaan dono ke liye tez
+                val f = if ((i / (RATE * 90 / 1000)) % 2 == 0) 2000.0 else 2600.0
+                val env = minOf(1.0, i / fade.toDouble(), (on - i) / fade.toDouble())
+                val s = kotlin.math.tanh(3.0 * kotlin.math.sin(2.0 * kotlin.math.PI * f * i / RATE))
+                out[p * (on + gap) + i] = (s * env * 32000).toInt().toShort()
+            }
+        }
+        return out
+    }
+
+    @Synchronized
+    fun play(c: Context, pulses: Int, onMs: Int, gapMs: Int) {
+        val app = c.applicationContext
+        stop(app)
+        try {
+            val am = app.getSystemService(AudioManager::class.java)
+            val pcm = samples(pulses, onMs, gapMs)
+            val ms = pcm.size * 1000L / RATE
+            // 3 wired headset, 4 wired headphone, 8 bluetooth, 22 USB headset, 26 BLE headset
+            val earphones = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in intArrayOf(3, 4, 8, 22, 26) }
+            if (!earphones) {
+                try {
+                    oldVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+                } catch (_: Exception) {
+                }
+            }
+            val t = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
+                )
+                .setBufferSizeInBytes(pcm.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track = t
+            t.write(pcm, 0, pcm.size)
+            t.play()
+            // Screen band ho tab bhi awaaz ke baad volume wapas ho sake.
+            app.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nexo:alert").acquire(ms + 2000L)
+            val done = Runnable { stop(app) }
+            finish = done
+            main.postDelayed(done, ms + 300L)
+        } catch (_: Exception) {
+            stop(app)
+        }
+    }
+
+    @Synchronized
+    private fun stop(c: Context) {
+        finish?.let { main.removeCallbacks(it) }
+        finish = null
+        try {
+            track?.release()
+        } catch (_: Exception) {
+        }
+        track = null
+        if (oldVolume >= 0) {
+            try {
+                c.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, oldVolume, 0)
+            } catch (_: Exception) {
+            }
+            oldVolume = -1
+        }
+    }
+}

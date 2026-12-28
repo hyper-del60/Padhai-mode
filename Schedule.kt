@@ -93,6 +93,8 @@ object Schedule {
             KeepAliveService.refresh(c)
             if (fresh) {
                 announce(c, i, slot, end)
+                // Auto timer shuru: zor wala alert (bedtime par nahi, raat ko chaunka dega).
+                if (i != BED && Prefs.feature(c, "chime", true)) LoudAlert.play(c, 3, 350, 150)
                 BlockerService.goHome()
             }
         }
