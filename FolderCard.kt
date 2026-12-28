@@ -16,9 +16,9 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun FolderCard(title: String, summary: String = "", content: @Composable ColumnScope.() -> Unit) {
     NexoCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(summary, fontSize = 13.sp, color = if (summary == "All good") androidx.compose.ui.graphics.Color(0xFF4ADE80) else MaterialTheme.colorScheme.primary)
             }
             content()

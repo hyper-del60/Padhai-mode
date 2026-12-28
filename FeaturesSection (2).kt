@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 
 /** Settings ke folders: folder par tap karo to uske andar ki cheezein khulti hain. Har feature ka ON/OFF yahin hai. */
 @Composable
-fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) {
+fun SettingsFolders(pomodoro: Int, tab: Int, openPomo: () -> Unit = {}, slot: @Composable () -> Unit = {}) {
     val ctx = LocalContext.current
     val blocking = listOf(
         Prefs.blockNewInstalls(ctx), Prefs.feature(ctx, "web", false),
@@ -49,7 +49,11 @@ fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) 
         FeatureRow("Block Instagram Reels", "Best-effort: pressing Back when the Reels screen opens in Instagram. May stop working after app updates.",
             { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
     }
-    FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
+    if (Design.isNew) Box(Modifier.clickable(onClick = openPomo)) {
+        FolderCard("Pomodoro", (if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) + "  ›") {
+            Text("Alerts, long break and custom times", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    } else FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
         FeatureRow("Alert when focus / break changes", "A notification with sound and vibration at every Pomodoro change.",
             { Prefs.feature(ctx, "chime", true) }, { Prefs.setFeature(ctx, "chime", it) })
         FeatureRow("Break tips", "Eyes rest, water, stretch ideas in the break alert.",
@@ -74,6 +78,8 @@ fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) 
         if (Prefs.feature(ctx, "tempt", true)) TemptationCard()
     slot()
     FolderCard("Display", if (goal == 0) "Goal off" else "Goal " + (if (goal % 60 == 0) "${goal / 60} h" else "$goal min")) {
+        FeatureRow("New design", "Turn off to go back to the old look.",
+            { Design.isNew }, { Design.set(ctx, it) })
         FeatureRow("Show 7-day history", "Bar chart of your last 7 days.",
             { Prefs.feature(ctx, "history", true) }, { Prefs.setFeature(ctx, "history", it) })
         FeatureRow("Most tried apps", "Counts which blocked apps you tried to open.",
@@ -101,12 +107,16 @@ private fun GoalRow() {
 }
 
 @Composable
-private fun FeatureRow(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) {
+fun FeatureRow(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) {
     var on by remember { mutableStateOf(get()) }
     Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
+        if (Design.isNew) {
+            IconTile("◎")
+            Spacer(Modifier.width(10.dp))
+        }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, fontWeight = FontWeight.Medium)
-            Text(desc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (desc.isNotEmpty()) Text(desc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         NexoSwitch(checked = on, onChange = { on = it; set(it) })
     }
@@ -162,6 +172,8 @@ private fun DndRow() {
     tick.let { }
     val granted = ctx.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
     Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
+        IconTile("◎")
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Mute notifications in focus", fontWeight = FontWeight.Medium)
             Text("Do Not Disturb during focus time only; alarms and priority calls still ring.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -194,7 +206,6 @@ private fun WebsiteRow() {
             NexoSwitch(checked = on, onChange = { on = it; Prefs.setFeature(ctx, "web", it) })
         }
         WebSwitch("Block adult (porn) sites", "web_adult")
-        VpnRow()
         if (on) {
             if (!allowOnly) WebSwitch("Block YouTube and social media sites", "web_social")
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -245,51 +256,4 @@ private fun webListText(c: Context, allowOnly: Boolean): String =
 
 private fun setWebList(c: Context, allowOnly: Boolean, text: String) {
     webPrefs(c).edit().putString(webKey(allowOnly), text.trim()).apply()
-}
-
-/** Strong website block: DNS VPN (Realme Browser jaise browsers me bhi, address bar padhe bina). */
-@Composable
-private fun VpnRow() {
-    val ctx = LocalContext.current
-    var on by remember { mutableStateOf(Prefs.feature(ctx, "web_vpn", false)) }
-    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { r ->
-        if (r.resultCode != android.app.Activity.RESULT_OK) {
-            on = false
-            Prefs.setFeature(ctx, "web_vpn", false)
-        }
-    }
-    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Strong block (VPN)", fontWeight = FontWeight.Medium)
-            Text(
-                "Blocks the sites at network level in every browser, even Realme Browser or a page that is already open and logged in. One-time VPN permission. Allowed apps like YouTube app are not affected.",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        NexoSwitch(checked = on, onChange = { v ->
-            on = v
-            Prefs.setFeature(ctx, "web_vpn", v)
-            if (v) {
-                val i = android.net.VpnService.prepare(ctx)
-                if (i != null) launcher.launch(i)
-            }
-        })
-    }
-    var browserOnly by remember { mutableStateOf(Prefs.feature(ctx, "web_vpn_browser", false)) }
-    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("VPN only while a browser is open", fontWeight = FontWeight.Medium)
-            Text(
-                if (on) "In a session the VPN starts when you open Chrome or any browser, and turns off a few seconds after you leave it."
-                else "Turn on Strong block (VPN) first.",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        NexoSwitch(checked = browserOnly, enabled = on, onChange = {
-            browserOnly = it
-            Prefs.setFeature(ctx, "web_vpn_browser", it)
-        })
-    }
 }

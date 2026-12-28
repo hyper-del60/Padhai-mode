@@ -47,8 +47,8 @@ fun BedtimeCard() {
     val shape = RoundedCornerShape(22.dp)
 
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(Color(0xFF1A1A20))
-            .border(1.dp, if (s.on) BedViolet.copy(alpha = 0.55f) else Color(0x22FFFFFF), shape)
+        Modifier.fillMaxWidth().clip(shape).background(Color(0xCC141026))
+            .border(1.dp, if (s.on) BedViolet.copy(alpha = 0.55f) else Color(0x558B5CF6), shape)
             .clickable { editing = true }
             .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -69,7 +69,7 @@ fun BedtimeCard() {
             },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White, checkedTrackColor = BedViolet, checkedBorderColor = BedViolet,
-                uncheckedThumbColor = BedDim, uncheckedTrackColor = Color(0xFF26262F), uncheckedBorderColor = Color(0xFF26262F)
+                uncheckedThumbColor = BedDim, uncheckedTrackColor = Color(0xFF2A2350), uncheckedBorderColor = Color(0xFF2A2350)
             )
         )
     }
@@ -118,7 +118,7 @@ fun BedtimeCard() {
                             val on = (s.days and (1 shl b)) != 0
                             Box(
                                 Modifier.size(32.dp).clip(CircleShape)
-                                    .background(if (on) BedViolet else Color(0xFF26262F))
+                                    .background(if (on) BedViolet else Color(0xFF2A2350))
                                     .clickable {
                                         val nd = s.days xor (1 shl b)
                                         if (nd != 0) update(s.copy(days = nd))

@@ -1,0 +1,193 @@
+package com.padhai.mode
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+
+private val Lilac = Color(0xFFA78BFA)
+private val Violet = Color(0xFF8B5CF6)
+private val Night = Color(0xFF06060C)
+private val Dim = Color(0xFF9A98B3)
+private val Edge = Color(0x408B5CF6)
+
+val TabTitles = listOf("Nexo", "Blocking & Rules", "Auto Timers", "Progress & Setup")
+val TabSubs = listOf("Only allowed apps open while you focus", "Strict shields, Pomodoro and alerts", "Scheduled focus routines", "Analytics and system health")
+
+private val Wall = mutableStateOf(0)
+private fun wallStore(c: android.content.Context) = c.getSharedPreferences("padhai_prefs", 0)
+
+/** Wallpaper: 0 Silk, 1 Aurora, 2 Grid. */
+@Composable
+fun NexoBackground(content: @Composable () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { Wall.value = wallStore(ctx).getInt("wall2", 0) }
+    Box(Modifier.fillMaxSize().background(Night)) {
+        if (Design.isNew) {
+            Wallpaper(Wall.value)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = floatArrayOf(0.45f, 0.7f, 0.5f, 0.7f, 0f)[wallScreen.coerceIn(0, 4)])))
+        } else Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            fun glow(c: Color, x: Float, y: Float) = drawCircle(Brush.radialGradient(listOf(c, Color.Transparent), Offset(x, y), w * 0.9f), w * 0.9f, Offset(x, y))
+            glow(Violet.copy(alpha = 0.22f), 0f, h * 0.86f)
+            glow(Color(0x335A64C8), w, h * 0.74f)
+            when (Wall.value) {
+                1 -> { glow(Color(0x3340E0C0), w * 0.6f, h); glow(Color(0x339F6CFF), w * 0.3f, h * 0.95f) }
+                2 -> {
+                    val step = 36.dp.toPx()
+                    var x = 0f
+                    while (x < w) { drawLine(Color(0x12B4A5FF), Offset(x, h * 0.55f), Offset(x, h), 1f); x += step }
+                    var y = h * 0.55f
+                    while (y < h) { drawLine(Color(0x12B4A5FF), Offset(0f, y), Offset(w, y), 1f); y += step }
+                }
+                else -> { for (i in 0..6) {
+                    val y = h * 0.72f + i * h * 0.018f
+                    val p = Path().apply {
+                        moveTo(0f, y)
+                        cubicTo(w * 0.3f, y - h * 0.08f, w * 0.55f, y + h * (0.13f - i * 0.012f), w, y - h * 0.09f)
+                    }
+                    drawPath(p, Brush.horizontalGradient(listOf(Violet.copy(alpha = 0.3f), Color(0x33C8C8FF), Color(0x226080A0))), style = Stroke(1.5.dp.toPx()))
+                } }
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+fun WallpaperChips() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Silk", "Aurora", "Grid").forEachIndexed { i, name ->
+            Text(name, Modifier.clip(CircleShape).background(if (Wall.value == i) Violet else Color(0xFF1A1630))
+                .clickable { Wall.value = i; wallStore(ctx).edit().putInt("wall2", i).apply() }
+                .padding(horizontal = 20.dp, vertical = 9.dp), fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+fun NexoHeader(title: String, sub: String, action: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(20.dp, 16.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (title != TabTitles[2]) {
+                    NexoLogo()
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+            if (title != TabTitles[2]) {
+                Text(sub, fontSize = 13.sp, color = Dim, modifier = Modifier.padding(top = 4.dp))
+                WallpaperChips()
+            }
+        }
+        action()
+    }
+}
+
+@Composable
+fun DialRing(fraction: Float, value: String, label: String, below: @Composable () -> Unit) {
+    Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val s = 10.dp.toPx()
+            val at = Offset(s / 2, s / 2)
+            val area = Size(size.width - s, size.height - s)
+            drawArc(Color(0xFF2A2350), 0f, 360f, false, at, area, style = Stroke(s))
+            drawArc(Violet.copy(alpha = 0.2f), -90f, 360f * fraction.coerceIn(0f, 1f), false, at, area, style = Stroke(s * 2.2f, cap = StrokeCap.Round))
+            drawArc(Violet, -90f, 360f * fraction.coerceIn(0f, 1f), false, at, area, style = Stroke(s, cap = StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            Text(label, fontSize = 13.sp, color = Dim)
+            below()
+        }
+    }
+}
+
+@Composable
+fun NexoTabBar(selected: Int, inset: Boolean = true, onSelect: (Int) -> Unit) {
+    val shape = RoundedCornerShape(30.dp)
+    Row((if (inset) Modifier.navigationBarsPadding() else Modifier).padding(16.dp, 8.dp, 16.dp, 12.dp).fillMaxWidth().clip(shape)
+        .background(Color(0xE6100C1F)).border(1.dp, Edge, shape).padding(6.dp)) {
+        listOf("Focus", "Rules", "Timers", "Stats").forEachIndexed { i, name ->
+            val on = i == selected
+            val tint = if (on) Color.White else Dim
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(if (on) Color(0xFF32205F) else Color.Transparent)
+                .clickable { onSelect(i) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Canvas(Modifier.size(20.dp)) {
+                    val u = size.width / 20f
+                    val st = Stroke(1.7f * u, cap = StrokeCap.Round)
+                    fun line(a: Float, b: Float, c: Float, d: Float) = drawLine(tint, Offset(a * u, b * u), Offset(c * u, d * u), 1.7f * u, StrokeCap.Round)
+                    when (i) {
+                        // Stopwatch
+                        0 -> { drawCircle(tint, 8f * u, style = st); drawCircle(tint, 4f * u, style = st); drawCircle(tint, 1.5f * u) }
+                        // Checklist
+                        1 -> drawPath(Path().apply { moveTo(10 * u, 1.5f * u); lineTo(17 * u, 4 * u); lineTo(16 * u, 13 * u); lineTo(10 * u, 18.5f * u); lineTo(4 * u, 13 * u); lineTo(3 * u, 4 * u); close() }, tint, style = st)
+                        // Ghadi: chune hue tab par bhari hui
+                        2 -> {
+                            val hand = if (on) Color(0xFF221D33) else tint
+                            if (on) drawCircle(tint, 9f * u) else drawCircle(tint, 8f * u, style = st)
+                            drawLine(hand, Offset(10 * u, 5 * u), Offset(10 * u, 10 * u), 1.7f * u, StrokeCap.Round)
+                            drawLine(hand, Offset(10 * u, 10 * u), Offset(6.5f * u, 10 * u), 1.7f * u, StrokeCap.Round)
+                        }
+                        // Bar chart
+                        else -> listOf(1.5f to 9f, 8f to 3f, 14.5f to 6f).forEach { (x, y) ->
+                            drawRoundRect(tint, Offset(x * u, y * u), Size(4 * u, (18f - y) * u), CornerRadius(u), style = st)
+                        }
+                    }
+                }
+                Text(name, fontSize = 12.sp, color = tint)
+            }
+        }
+    }
+}
+
+/** Nexo ka logo: lilac box me teen parton wala nishaan. */
+@Composable
+private fun NexoLogo() {
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(Color(0xFFC9BCFF), Violet))), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(22.dp)) {
+            val u = size.width / 24f
+            val st = Stroke(2.2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val ink = Color(0xFF14102B)
+            drawPath(Path().apply { moveTo(12 * u, 3 * u); lineTo(21 * u, 8 * u); lineTo(12 * u, 13 * u); lineTo(3 * u, 8 * u); close() }, ink, style = st)
+            listOf(12f, 16f).forEach { y ->
+                drawPath(Path().apply { moveTo(3 * u, y * u); lineTo(12 * u, (y + 5) * u); lineTo(21 * u, y * u) }, ink, style = st)
+            }
+        }
+    }
+}
+
+/** Box ke border ki chamak: upar lilac, beech me halki, neeche violet. */
+val NexoEdge = Brush.linearGradient(listOf(Color(0x998B5CF6), Color(0x338B5CF6), Color(0x668B5CF6)))
+
+/** Box ke andar har cheez ka apna chhota box. */
+fun Modifier.nexoTile(pad: Dp = 12.dp): Modifier {
+    val shape = RoundedCornerShape(18.dp)
+    return clip(shape).background(Color(0x99191330))
+        .border(1.dp, Color(0x2E8B5CF6), shape)
+        .padding(pad)
+}
+
+/** Timers screen ke upar wala sliders icon. */
+@Composable
+fun SlidersIcon(tint: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val u = size.width / 20f
+        listOf(4f to 13f, 10f to 6f, 16f to 12f).forEach { (y, x) ->
+            drawLine(tint, Offset(2 * u, y * u), Offset(18 * u, y * u), 1.6f * u, StrokeCap.Round)
+            drawCircle(Color(0xFF06060C), 2.4f * u, Offset(x * u, y * u))
+            drawCircle(tint, 2.4f * u, Offset(x * u, y * u), style = Stroke(1.6f * u))
+        }
+    }
+}
