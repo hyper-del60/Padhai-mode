@@ -73,20 +73,14 @@ private fun WallpaperChips() {
 }
 
 @Composable
-fun NexoHeader(title: String, sub: String, action: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(20.dp, 16.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+fun NexoHeader(title: String, sub: String, onBack: () -> Unit, action: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp, 12.dp, 16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (title != TabTitles[2]) {
-                    NexoLogo()
-                    Spacer(Modifier.width(10.dp))
-                }
-                Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("←", Modifier.clip(CircleShape).clickable(onClick = onBack).padding(10.dp), fontSize = 22.sp)
+                Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
-            if (title != TabTitles[2]) {
-                Text(sub, fontSize = 13.sp, color = Dim, modifier = Modifier.padding(top = 4.dp))
-                WallpaperChips()
-            }
+            if (title != TabTitles[2]) Box(Modifier.padding(start = 8.dp)) { WallpaperChips() }
         }
         action()
     }
@@ -112,9 +106,9 @@ fun DialRing(fraction: Float, value: String, label: String, below: @Composable (
 }
 
 @Composable
-fun NexoTabBar(selected: Int, onSelect: (Int) -> Unit) {
+fun NexoTabBar(selected: Int, inset: Boolean = true, onSelect: (Int) -> Unit) {
     val shape = RoundedCornerShape(30.dp)
-    Row(Modifier.navigationBarsPadding().padding(16.dp, 8.dp, 16.dp, 12.dp).fillMaxWidth().clip(shape)
+    Row((if (inset) Modifier.navigationBarsPadding() else Modifier).padding(16.dp, 8.dp, 16.dp, 12.dp).fillMaxWidth().clip(shape)
         .background(Color(0xEE161522)).border(1.dp, Edge, shape).padding(6.dp)) {
         listOf("Focus", "Rules", "Timers", "Stats").forEachIndexed { i, name ->
             val on = i == selected

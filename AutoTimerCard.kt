@@ -34,6 +34,7 @@ fun pomoLabel(mode: Int): String = when (mode) {
     3 -> "25 + 2 min"
     4 -> "50 + 10 min"
     5 -> "45 + 15 min"
+    6 -> "Custom"
     else -> "Off"
 }
 

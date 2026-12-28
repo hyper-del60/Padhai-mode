@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 
 /** Settings ke folders: folder par tap karo to uske andar ki cheezein khulti hain. Har feature ka ON/OFF yahin hai. */
 @Composable
-fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) {
+fun SettingsFolders(pomodoro: Int, tab: Int, openPomo: () -> Unit = {}, slot: @Composable () -> Unit = {}) {
     val ctx = LocalContext.current
     val blocking = listOf(
         Prefs.blockNewInstalls(ctx), Prefs.feature(ctx, "web", false),
@@ -49,13 +49,10 @@ fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) 
         FeatureRow("Block Instagram Reels", "Best-effort: pressing Back when the Reels screen opens in Instagram. May stop working after app updates.",
             { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
     }
-    FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
-        FeatureRow("Alert when focus / break changes", "A notification with sound and vibration at every Pomodoro change.",
-            { Prefs.feature(ctx, "chime", true) }, { Prefs.setFeature(ctx, "chime", it) })
-        FeatureRow("Break tips", "Eyes rest, water, stretch ideas in the break alert.",
-            { Prefs.feature(ctx, "tips", true) }, { Prefs.setFeature(ctx, "tips", it) })
-        FeatureRow("Long break every 4 rounds", "After 4 focus rounds the break is longer (15 min or more).",
-            { Prefs.feature(ctx, "longbreak", false) }, { Prefs.setFeature(ctx, "longbreak", it) })
+    Box(Modifier.clickable(onClick = openPomo)) {
+        FolderCard("Pomodoro", (if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) + "  ›") {
+            Text("Alerts, long break and custom times", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
     FolderCard("Focus & alerts", "$focus of 3 on") {
         DndRow()
@@ -101,12 +98,13 @@ private fun GoalRow() {
 }
 
 @Composable
-private fun FeatureRow(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) {
+fun FeatureRow(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) {
     var on by remember { mutableStateOf(get()) }
     Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        IconTile("◎")
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(title, fontWeight = FontWeight.Medium)
-            Text(desc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (desc.isNotEmpty()) Text(desc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         NexoSwitch(checked = on, onChange = { on = it; set(it) })
     }

@@ -113,11 +113,11 @@ object Prefs {
 
     /** e ms (session shuru se) par Pomodoro kahan hai: (break hai?, is phase me bacha ms). "Long break" ON ho to har 4th break lamba. */
     private fun phaseAt(c: Context, e: Long): Pair<Boolean, Long>? {
-        val (fm, bm) = spec(sp(c).getInt(KEY_POMO, 0)) ?: return null
+        val (fm, bm) = spec(c, sp(c).getInt(KEY_POMO, 0)) ?: return null
         val focus = fm * 60_000L
         val brk = bm * 60_000L
         val long = feature(c, "longbreak", false)
-        val lbrk = maxOf(15L, bm * 2) * 60_000L
+        val lbrk = (if (sp(c).getInt(KEY_POMO, 0) == 6) pomoMin(c, "l").toLong() else maxOf(15L, bm * 2)) * 60_000L
         val rounds = if (long) 4 else 1
         val total = rounds * (focus + brk) + (if (long) lbrk - brk else 0L)
         var pos = e % total
@@ -186,7 +186,15 @@ object Prefs {
     }
 
     /** Pomodoro ke (focus, break) minute: 1 = 25+5, 3 = 25+2, 4 = 50+10, 5 = 45+15. */
-    private fun spec(mode: Int): Pair<Long, Long>? = when (mode) {
+    fun pomoMin(c: Context, key: String): Int =
+        sp(c).getInt("pomo_$key", if (key == "f") 25 else if (key == "b") 5 else 15)
+
+    fun setPomoMin(c: Context, key: String, m: Int) {
+        sp(c).edit().putInt("pomo_$key", m).apply()
+    }
+
+    private fun spec(c: Context, mode: Int): Pair<Long, Long>? = when (mode) {
+        6 -> pomoMin(c, "f").toLong() to pomoMin(c, "b").toLong()
         1 -> 25L to 5L
         3 -> 25L to 2L
         4 -> 50L to 10L
@@ -194,7 +202,7 @@ object Prefs {
         else -> null
     }
 
-    fun isPomodoro(c: Context): Boolean = spec(sp(c).getInt(KEY_POMO, 0)) != null
+    fun isPomodoro(c: Context): Boolean = spec(c, sp(c).getInt(KEY_POMO, 0)) != null
 
     /** Pomodoro: 25 min focus + 5 min break, repeat. Break ka bacha hua time (ms); 0 = focus chal raha hai. */
     fun breakLeftMs(c: Context): Long {
