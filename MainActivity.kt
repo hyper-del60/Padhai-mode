@@ -242,6 +242,12 @@ fun fmtHms(ms: Long): String {
 
 @Composable
 fun App(resumed: Boolean) {
+    var splash by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(1200L); splash = false }
+    if (splash) {
+        SplashScreen()
+        return
+    }
     val ctx = LocalContext.current
     var screen by remember { mutableStateOf("home") }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -349,9 +355,28 @@ fun HomeScreen(
                 NexoSwitch(checked = strict, onChange = onStrict)
             }
         }
-        Column(Modifier.fillMaxSize()) {
-            NexoHeader(TabTitles[tab], TabSubs[tab]) {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable { openAppInfo(ctx) }, contentAlignment = Alignment.Center) { if (tab == 2) SlidersIcon(Muted) else GearIcon(Ink, 24.dp) }
+        var showOpts by rememberSaveable { mutableStateOf(false) }
+        var alerts by remember { mutableStateOf(Prefs.feature(ctx, "chime", true)) }
+        val begin: () -> Unit = {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (isServiceEnabled(ctx)) {
+                Prefs.setProfile(ctx, profile)
+                Prefs.startSession(ctx, minutes.toInt(), strict, pomodoro)
+                KeepAliveService.start(ctx)
+            }
+            refresh()
+        }
+        var focusMode by rememberSaveable { mutableStateOf(false) }
+        var setup by rememberSaveable { mutableStateOf(false) }
+        BackHandler(focusMode || setup) { focusMode = false; setup = false }
+        if (focusMode) {
+            FocusModeScreen(minutes, onMinutes, serviceOn, begin) { focusMode = false }
+        } else Column(Modifier.fillMaxSize()) {
+            if (tab == 0) HomeHeader(onMenu = { openAppInfo(ctx) }, onCrown = { tab = 3 })
+            else if (tab != 3 || setup) NexoHeader(TabTitles[tab], TabSubs[tab]) {
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { if (tab == 3) setup = false else openAppInfo(ctx) }, contentAlignment = Alignment.Center) { if (tab == 2) SlidersIcon(Muted) else GearIcon(Ink, 24.dp) }
             }
             key(tab) {
                 Column(
@@ -360,6 +385,17 @@ fun HomeScreen(
                 ) {
                     when (tab) {
                         0 -> {
+            HomeHero(
+                minutes = minutes.toInt(),
+                goal = "Stay Focused",
+                onGoal = { tab = 3 },
+                onOptions = { showOpts = !showOpts },
+                onPlay = { focusMode = true },
+                alertsOn = alerts,
+                onBell = { alerts = !alerts; Prefs.setFeature(ctx, "chime", alerts) }
+            )
+            if (!serviceOn) SetupCard()
+            if (showOpts) {
             StatsCard(
                 todayMs = todayMs,
                 monthMs = monthMs,
@@ -367,12 +403,9 @@ fun HomeScreen(
                 goalFraction = Prefs.goalMinutes(ctx).let { g -> if (g > 0) todayMs.toFloat() / (g * 60_000L).toFloat() else 0f }
             )
 
-            if (!serviceOn) SetupCard()
             NexoCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    DialRing(minutes / 180f, "${minutes.toInt()} min", profile) {
-                        TextButton(onClick = { onPomodoro(nextPomo(pomodoro)) }) { Text("Pomo: " + pomoLabel(pomodoro)) }
-                    }
+                    TextButton(onClick = { onPomodoro(nextPomo(pomodoro)) }) { Text("Pomo: " + pomoLabel(pomodoro)) }
             Column(Modifier.fillMaxWidth().nexoTile(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StudySlider(minutes, onMinutes)
 
@@ -402,32 +435,6 @@ fun HomeScreen(
                 )
             }
 
-            Button(
-                onClick = {
-                    if (Build.VERSION.SDK_INT >= 33 &&
-                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) !=
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    // Button dabate waqt dobara check: accessibility band ho to session shuru nahi.
-                    if (isServiceEnabled(ctx)) {
-                        Prefs.setProfile(ctx, profile)
-                        Prefs.startSession(ctx, minutes.toInt(), strict, pomodoro)
-                        KeepAliveService.start(ctx)
-                    }
-                    refresh()
-                },
-                enabled = serviceOn,
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp)
-            ) { Text("Start studying", fontSize = 17.sp, fontWeight = FontWeight.Medium) }
 
             if (!serviceOn) {
                 Text(
@@ -465,6 +472,8 @@ fun HomeScreen(
             }
             NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp).fillMaxWidth().nexoTile()) { strictRow() } }
                         }
+            QuoteCard()
+                        }
                         1 -> {
             NexoCard(Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp).fillMaxWidth().nexoTile()) { strictRow() } }
             NexoCard(Modifier.fillMaxWidth()) {
@@ -493,11 +502,14 @@ fun HomeScreen(
                         }
                         2 -> SettingsFolders(pomodoro, 2)
                         else -> {
+                            if (!setup) StatsScreen(onBack = { tab = 0 }, onSetup = { setup = true })
+                            else {
                             SettingsFolders(pomodoro, 3) {
                             FolderCard("Setup & tools", if (serviceOn && batteryOk) "All good" else "Needs attention") {
                                 SetupCheck()
                                 BackgroundRow(batteryOk)
                                 GuardLogButton()
+                            }
                             }
                             }
                         }
