@@ -351,7 +351,7 @@ fun HomeScreen(
         }
         Column(Modifier.fillMaxSize()) {
             NexoHeader(TabTitles[tab], TabSubs[tab]) {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable { openAppInfo(ctx) }, contentAlignment = Alignment.Center) { GearIcon(Ink, 24.dp) }
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { openAppInfo(ctx) }, contentAlignment = Alignment.Center) { if (tab == 2) SlidersIcon(Muted) else GearIcon(Ink, 24.dp) }
             }
             key(tab) {
                 Column(
@@ -702,11 +702,9 @@ fun SessionSoundCard() {
                 }
             }
             if (sound == 4) Text("Alpha binaural needs earphones.", fontSize = 12.sp, color = Muted)
-            if (Prefs.isPomodoro(ctx)) {
-                SessionSoundSwitch("Focus alerts", alert) {
+            SessionSoundSwitch("Alerts: 1 min pehle beep + vibration", alert) {
                     alert = it
                     Prefs.setFeature(ctx, "chime", it)
-                }
             }
         }
     }
@@ -722,9 +720,9 @@ private fun SessionSoundSwitch(label: String, on: Boolean, onChange: (Boolean) -
 
 @Composable
 fun TimerRing(fraction: Float, timeText: String) {
-    Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(150.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = 14.dp.toPx()
+            val stroke = 10.dp.toPx()
             val pad = 12.dp.toPx() + stroke / 2f
             val arcSize = Size(this.size.width - pad * 2f, this.size.height - pad * 2f)
             val topLeft = Offset(pad, pad)
@@ -763,11 +761,11 @@ fun TimerRing(fraction: Float, timeText: String) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(timeText, fontSize = 40.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Text(timeText, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Ink)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Dot(Muted, 6.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("Remaining", fontSize = 13.sp, color = Muted)
+                Text("Remaining", fontSize = 9.sp, color = Muted)
             }
         }
     }

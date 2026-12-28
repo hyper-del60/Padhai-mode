@@ -44,10 +44,6 @@ fun SettingsFolders(pomodoro: Int, tab: Int, slot: @Composable () -> Unit = {}) 
         FeatureRow("Block newly installed apps", "Apps installed after the session starts won't open, even in breaks.",
             { Prefs.blockNewInstalls(ctx) }, { Prefs.setBlockNewInstalls(ctx, it) })
         WebsiteRow()
-        FeatureRow("Block YouTube Shorts", "Goes back when Shorts opens in YouTube.",
-            { Prefs.feature(ctx, "shorts", false) }, { Prefs.setFeature(ctx, "shorts", it) })
-        FeatureRow("Block Instagram Reels", "Goes back when Reels opens in Instagram.",
-            { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
         FeatureRow("Block YouTube Shorts", "Best-effort: pressing Back when the Shorts screen opens in YouTube. May stop working after app updates.",
             { Prefs.feature(ctx, "shorts", false) }, { Prefs.setFeature(ctx, "shorts", it) })
         FeatureRow("Block Instagram Reels", "Best-effort: pressing Back when the Reels screen opens in Instagram. May stop working after app updates.",
@@ -191,13 +187,15 @@ private fun WebsiteRow() {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Website block", fontWeight = FontWeight.Medium)
                 Text(
-                    "Reads the address bar in Chrome, Brave, Edge, Samsung Internet, Firefox, Opera and DuckDuckGo during focus time (not in breaks).",
+                    "Reads the address bar in Chrome, Brave, Edge, Samsung Internet, Firefox, Opera, DuckDuckGo and the phone Browser during a session. Adult sites stay blocked in breaks too.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             NexoSwitch(checked = on, onChange = { on = it; Prefs.setFeature(ctx, "web", it) })
         }
+        WebSwitch("Block adult (porn) sites", "web_adult")
         if (on) {
+            if (!allowOnly) WebSwitch("Block YouTube and social media sites", "web_social")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { allowOnly = !allowOnly; Prefs.setFeature(ctx, "web_allow", allowOnly) }) {
                     Text(if (allowOnly) "Mode: only allow listed sites" else "Mode: block listed sites", fontSize = 13.sp)
@@ -222,6 +220,16 @@ private fun WebsiteRow() {
             confirmButton = { TextButton(onClick = { setWebList(ctx, allowOnly, text); editing = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun WebSwitch(label: String, key: String) {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(Prefs.feature(ctx, key, true)) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), fontSize = 14.sp)
+        NexoSwitch(checked = on, onChange = { on = it; Prefs.setFeature(ctx, key, it) })
     }
 }
 

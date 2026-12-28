@@ -250,9 +250,15 @@ class BlockerService : AccessibilityService() {
             if (active) {
                 val br = Prefs.breakLeftMs(this@BlockerService) > 0L
                 val prev = chimeState
-                if (prev != null && prev != br && Prefs.feature(this@BlockerService, "chime", true)) phaseAlert(br)
+                if (prev != null && prev != br && Prefs.feature(this@BlockerService, "chime", true)) { phaseAlert(br); strongAlert() }
                 chimeState = br
+                val alerts = Prefs.feature(this@BlockerService, "chime", true)
+                keepAwake(alerts)
+                if (alerts) endWarning()
             } else {
+                // session abhi khatm hua (1 min wali beep chal rahi thi) to zor se alert
+                if (chimeState != null && SystemClock.elapsedRealtime() - lastWarnAt < 4000L) strongAlert()
+                keepAwake(false)
                 chimeState = null
             }
             if (active && getSystemService(PowerManager::class.java).isInteractive) guardWindows()
@@ -263,6 +269,51 @@ class BlockerService : AccessibilityService() {
     private var chimeState: Boolean? = null
 
     /** Focus <-> break badalte hi notification (awaaz + vibration), break me ek chhota tip bhi. */
+    private var lastWarnAt = 0L
+    private var wake: PowerManager.WakeLock? = null
+
+    /** Screen band ho tab bhi alert time par baje, isliye session me CPU jagta rakho. */
+    private fun keepAwake(on: Boolean) {
+        try {
+            val l = wake ?: getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nexo:alerts")
+                .apply { setReferenceCounted(false) }.also { wake = it }
+            if (on) { if (!l.isHeld) l.acquire(10 * 60_000L) } else if (l.isHeld) l.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** ALARM stream: Do Not Disturb me bhi sunai deta hai. */
+    private fun beep(volume: Int, ms: Int) {
+        try {
+            val t = android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, volume)
+            t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, ms)
+            handler.postDelayed({ t.release() }, ms + 150L)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun strongAlert() {
+        beep(100, 1500)
+        try {
+            getSystemService(android.os.Vibrator::class.java).vibrate(
+                android.os.VibrationEffect.createWaveform(longArrayOf(0, 800, 200, 800, 200, 800), intArrayOf(0, 255, 0, 255, 0, 255), -1),
+                android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build()
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Focus, break ya session khatm hone se 1 minute pehle har 3 second halki beep. */
+    private fun endWarning() {
+        val rem = Prefs.remainingMs(this)
+        val left = minOf(Prefs.pomodoroPhase(this)?.second ?: rem, rem)
+        val now = SystemClock.elapsedRealtime()
+        if (left !in 1L..60_000L || now - lastWarnAt < 3000L) return
+        lastWarnAt = now
+        beep(35, 200)
+    }
+
     private fun phaseAlert(isBreak: Boolean) {
         try {
             val nm = getSystemService(NotificationManager::class.java)
@@ -536,12 +587,14 @@ class BlockerService : AccessibilityService() {
         if (bar?.isFocused == true) return // abhi type ho raha hai
         var found = bar?.text?.toString()?.let { siteHost(it) }
         var title = ""
+        var barText = ""
         if (found == null) {
             val page = scanPage(root)
             if (page.bars.any { it.isFocused }) return
             found = page.bars.firstNotNullOfOrNull { n -> siteHost(n.text?.toString() ?: "") }
             if (found == null) {
                 title = page.title
+                barText = page.bars.joinToString(" ") { it.text?.toString() ?: "" }
                 if (now - lastWebDebugAt > 15_000L) {
                     lastWebDebugAt = now
                     GuardLog.add("WEB", pkg, "address nahi mila; title=" + title.take(40) + "; " + page.seen.take(8).joinToString(", "))
@@ -552,10 +605,24 @@ class BlockerService : AccessibilityService() {
         val userSites = if (webOn) webSites(allowOnly) else emptyList()
         val blockSites = if (!webOn || allowOnly) emptyList()
         else userSites + (if (Prefs.feature(this, "web_social", true)) distractingSites else emptyList()) + proxySites
+        // realme Browser address bar me URL ki jagah page ka naam dikhata hai, to naam se pehchano
+        if (found == null && pkg in phoneBrowsers && !inBreak) {
+            val seen = "$barText $title".lowercase()
+            if ("search" !in seen) found = blockSites.firstOrNull {
+                val brand = it.substringBefore('.')
+                brand.length >= 4 && Regex("\\b${Regex.escape(brand)}\\b").containsMatchIn(seen)
+            }
+        }
         // Break me sirf adult sites band; baaki sites khul sakti hain.
         val host: String = if (found != null) {
             val normalBad = !inBreak && (if (allowOnly) !inList(found, userSites) else inList(found, blockSites))
-            if (!normalBad && !(adultOn && isAdult(found))) return
+            if (!normalBad && !(adultOn && isAdult(found))) {
+                if (now - lastWebDebugAt > 10_000L) {
+                    lastWebDebugAt = now
+                    GuardLog.add("WEB", pkg, "address=$found, block nahi (website switch=$webOn, break=$inBreak, list=${userSites.size})")
+                }
+                return
+            }
             found
         } else {
             // Sirf naam se "allow" tay nahi ho sakta, isliye allow mode me yahan sirf adult.
