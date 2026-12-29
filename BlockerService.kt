@@ -78,7 +78,17 @@ class BlockerService : AccessibilityService() {
         )
 
         /** DNS VPN ke liye: kya ye site abhi block honi chahiye? */
-        fun hostBlocked(host: String): Boolean = instance?.hostBlockedNow(host.removePrefix("www.")) ?: false
+        private val dnsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
+
+        fun hostBlocked(host: String): Boolean {
+            val h = host.removePrefix("www.")
+            val now = SystemClock.elapsedRealtime()
+            dnsCache[h]?.let { if (now < it.second) return it.first }
+            val r = instance?.hostBlockedNow(h) ?: false
+            if (dnsCache.size > 800) dnsCache.clear()
+            dnsCache[h] = r to (now + 4000L)
+            return r
+        }
 
         /** VPN ne ek blocked site pakdi: wo app abhi samne browser hai to Home bhejo aur use band karo. */
         fun onDnsBlocked(host: String, pkg: String?) {
@@ -233,27 +243,63 @@ class BlockerService : AccessibilityService() {
         set
     }
 
+    // Browser ka secure DNS (DoH): inhe band rakhte hain, warna browser VPN ko chhodkar seedha nikal jata hai.
+    private val dohHosts = listOf(
+        "dns.google", "dns.google.com", "cloudflare-dns.com", "one.one.one.one", "dns.quad9.net", "doh.opendns.com",
+        "dns.nextdns.io", "doh.dns.sb", "dns.adguard.com", "doh.cleanbrowsing.org"
+    )
+
+    // "Sirf ye sites" me page ke zaroori CDN/certificate wale common naam bhi khule rehte hain.
+    private val infraHosts = listOf(
+        "gstatic.com", "googleapis.com", "googleusercontent.com", "ggpht.com", "cloudfront.net", "akamaihd.net",
+        "akamaized.net", "fastly.net", "cloudflare.com", "jsdelivr.net", "unpkg.com", "cdnjs.com", "bootstrapcdn.com",
+        "jquery.com", "fontawesome.com", "typekit.net", "digicert.com", "letsencrypt.org", "sectigo.com", "globalsign.com", "wp.com"
+    )
+
+    private val allowCompanions = mapOf(
+        "wikipedia.org" to listOf("wikimedia.org", "wikidata.org"),
+        "google.com" to listOf("google.co.in", "gstatic.com"),
+        "youtube.com" to listOf("youtu.be", "ytimg.com", "googlevideo.com", "youtube-nocookie.com"),
+        "khanacademy.org" to listOf("kastatic.org", "kasandbox.org"),
+        "github.com" to listOf("githubusercontent.com", "githubassets.com"),
+        "stackoverflow.com" to listOf("sstatic.net", "stackexchange.com"),
+        "chatgpt.com" to listOf("openai.com", "oaistatic.com", "oaiusercontent.com")
+    )
+
     private fun hostBlockedNow(host: String): Boolean {
         if (!Prefs.isActive(this)) return false
+        if (inList(host, dohHosts)) return true
         val webOn = Prefs.feature(this, "web", false)
         val adultOn = Prefs.feature(this, "web_adult", true)
         val allowOnly = webOn && Prefs.feature(this, "web_allow", false)
         if (adultOn && isAdult(host)) return true
         if (!webOn || Prefs.breakLeftMs(this) > 0L) return false
-        // "Sirf ye sites" mode me DNS par poori allow-list nahi chalti (allowed site ke CDN bhi band ho jaate),
-        // isliye yahan jaane-pehchane social/video aur proxy sites band; baaki address bar se band hoti hain.
-        if (allowOnly) return !inList(host, webSites(true)) && inList(host, distractingSites + proxySites)
+        if (allowOnly) {
+            // "Sirf ye sites": listed site, uske companion/CDN aur common infra ke alawa sab band. Khali list = kuch band nahi.
+            val allowed = webSites(true)
+            if (allowed.isEmpty()) return false
+            val extra = allowed.flatMap { allowCompanions[it] ?: emptyList() }
+            return !(inList(host, allowed) || inList(host, extra) || inList(host, infraHosts))
+        }
         val sites = webSites(false) + (if (Prefs.feature(this, "web_social", false)) distractingSites else emptyList()) + proxySites
         return inList(host, sites)
     }
 
     private var lastDnsKickAt = 0L
+    private var lastDnsLogAt = 0L
 
     private fun dnsHit(host: String, pkg: String?) {
-        GuardLog.add("DNS", host, "VPN ne block kiya" + (if (pkg != null) " ($pkg)" else ""))
-        // "Sirf allowed" mode me allowed page ke andar lage social widget ki wajah se browser band nahi karte.
-        if (Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false) && !isAdult(host)) return
+        if (inList(host, dohHosts)) return
         val now = SystemClock.elapsedRealtime()
+        // "Sirf allowed" mode me background ke ads/trackers bahut aate hain: browser ko kick nahi karte, log bhi 5 sec me ek baar.
+        if (Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false) && !isAdult(host)) {
+            if (now - lastDnsLogAt > 5000L) {
+                lastDnsLogAt = now
+                GuardLog.add("DNS", host, "allow-only: list ke bahar (ye line 5 sec me ek baar)")
+            }
+            return
+        }
+        GuardLog.add("DNS", host, "VPN ne block kiya" + (if (pkg != null) " ($pkg)" else ""))
         if (pkg == null || pkg == packageName || now - lastDnsKickAt < 3000L) return
         if (!isBrowser(pkg) || pkg != lastRealPkg) return
         lastDnsKickAt = now
@@ -273,7 +319,8 @@ class BlockerService : AccessibilityService() {
 
     private fun syncVpn() {
         val now = SystemClock.elapsedRealtime()
-        var want = Prefs.feature(this, "web_vpn", false) && Prefs.isActive(this) &&
+        var want = (Prefs.feature(this, "web_vpn", false) || (Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false))) &&
+            Prefs.isActive(this) &&
             (Prefs.feature(this, "web", false) || Prefs.feature(this, "web_adult", true))
         if (want && Prefs.feature(this, "web_vpn_browser", false)) {
             if (now - lastBrowserScanAt >= 100L) {
@@ -724,15 +771,6 @@ class BlockerService : AccessibilityService() {
         val userSites = if (webOn) webSites(allowOnly) else emptyList()
         val blockSites = if (!webOn || allowOnly) emptyList()
         else userSites + (if (Prefs.feature(this, "web_social", false)) distractingSites else emptyList()) + proxySites
-        // Phone wale "Browser" me address nahi dikhta, to "sirf allowed sites" mode me use band hi rakhte hain.
-        if (found == null && allowOnly && !inBreak && pkg in phoneBrowsers) {
-            lastWebBlockAt = now
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            GuardLog.add("BLOCK", pkg, "sirf allowed sites: is browser me address nahi dikhta")
-            Prefs.addBlocked(this)
-            Toast.makeText(this, "Use Chrome: this browser hides the site address", Toast.LENGTH_LONG).show()
-            return
-        }
         // realme Browser address bar me URL ki jagah page ka naam dikhata hai, to naam se pehchano
         if (found == null && pkg in phoneBrowsers && !inBreak) {
             val seen = "$barText $title".lowercase()
@@ -763,7 +801,7 @@ class BlockerService : AccessibilityService() {
         val again = host == lastWebHost && now - lastWebBlockAt < 4000L
         lastWebHost = host
         lastWebBlockAt = now
-        val safe = if (allowOnly && !inBreak) userSites.firstOrNull { !isAdult(it) && pkg !in phoneBrowsers }
+        val safe = if (allowOnly && !inBreak) userSites.firstOrNull { !isAdult(it) }
         else listOf("google.com", "duckduckgo.com", "bing.com").firstOrNull { !inList(it, blockSites) }
         var moved = false
         if (!again && safe != null) {

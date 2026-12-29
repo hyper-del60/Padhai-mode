@@ -53,15 +53,14 @@ class DnsBlockService : VpnService() {
 
     private fun startTunnel() {
         val b = Builder().setSession("Nexo website block").addAddress(TUN_IP, 32).addDnsServer(DNS_IP).addRoute(DNS_IP, 32).setMtu(1500)
-        // Allowed (padhai) apps jaise YouTube app VPN se bahar rehte hain; browsers andar rehte hain.
-        for (p in Prefs.getAllowed(this)) {
-            if (p.contains("browser", true) || p in BlockerService.knownBrowsers) continue
-            try { b.addDisallowedApplication(p) } catch (_: Exception) { }
+        // Sirf browsers is VPN se guzarte hain; baaki sab apps (allowed ya system) ko ye chhuta bhi nahi.
+        val browsers = installedBrowsers()
+        if (browsers.isEmpty()) {
+            GuardLog.add("DNS", "vpn", "koi browser nahi mila: VPN shuru nahi kiya")
+            stopSelf()
+            return
         }
-        try { b.addDisallowedApplication(packageName) } catch (_: Exception) { }
-        // Zaroori: VPN me sirf IPv4 likha ho to Android IPv6 ka saara internet band kar deta hai,
-        // aur Jio jaise IPv6 network par browser chalna hi band ho jata hai. IPv6 ko seedha jane do.
-        try { b.allowFamily(OsConstants.AF_INET6) } catch (_: Exception) { }
+        for (p in browsers) try { b.addAllowedApplication(p) } catch (_: Exception) { }
         val t = try { b.establish() } catch (e: Exception) { null }
         if (t == null) {
             GuardLog.add("DNS", "vpn", "VPN shuru nahi hua (permission ya dusra VPN)")
@@ -72,6 +71,13 @@ class DnsBlockService : VpnService() {
         running = true
         GuardLog.add("DNS", "vpn", "website block VPN chalu")
         Thread { loop(t) }.start()
+    }
+
+    private fun installedBrowsers(): List<String> {
+        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val extra = setOf("com.UCMobile.intl", "mark.via.gp", "com.kiwibrowser.browser", "com.vivaldi.browser", "org.torproject.torbrowser")
+        return packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }.distinct()
+            .filter { it != packageName && (it in BlockerService.knownBrowsers || it in extra || it.contains("browser", true)) }
     }
 
     private fun loop(t: ParcelFileDescriptor) {
