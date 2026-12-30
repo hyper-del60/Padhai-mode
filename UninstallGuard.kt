@@ -17,7 +17,7 @@ import kotlinx.coroutines.delay
 /** "Stop uninstall" switch. Device admin nahi chahiye: SelfGuard (accessibility) rokta hai. */
 object UninstallGuard {
     fun isOn(c: Context): Boolean = Prefs.feature(c, "self_guard", false)
-    fun locked(c: Context): Boolean = Prefs.isActive(c) && Prefs.isStrict(c)
+    fun locked(c: Context): Boolean = (Prefs.isActive(c) && Prefs.isStrict(c))
     fun set(c: Context, v: Boolean) {
         if (v || !locked(c)) Prefs.setFeature(c, "self_guard", v)
     }

@@ -187,6 +187,7 @@ class BlockerService : AccessibilityService() {
             return
         }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            browserTapped(event)
             if (!blockSiteTap(event)) blockPrivateClick(event)
             return
         }
@@ -276,7 +277,7 @@ class BlockerService : AccessibilityService() {
         if (!Prefs.isActive(this)) return false
         if (inList(host, dohHosts)) return true
         val webOn = Prefs.feature(this, "web", false)
-        val adultOn = Prefs.feature(this, "web_adult", true)
+        val adultOn = adultNow()
         val allowOnly = webOn && Prefs.feature(this, "web_allow", false)
         if (adultOn && isAdult(host)) return true
         if (!webOn || Prefs.breakLeftMs(this) > 0L) return false
@@ -293,10 +294,8 @@ class BlockerService : AccessibilityService() {
         val now = SystemClock.elapsedRealtime()
         // "Sirf allowed" mode me background ke ads/trackers bahut aate hain: browser ko kick nahi karte, log bhi 5 sec me ek baar.
         if (Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false) && !isAdult(host)) {
-            if (now - lastDnsLogAt > 5000L) {
-                lastDnsLogAt = now
-                GuardLog.add("DNS", host, "allow-only: list ke bahar (ye line 5 sec me ek baar)")
-            }
+            if (loggedHosts.size > 200) loggedHosts.clear()
+            if (loggedHosts.add(host)) GuardLog.add("DNS", host, "allowed list me nahi, band")
             return
         }
         GuardLog.add("DNS", host, "VPN ne block kiya" + (if (pkg != null) " ($pkg)" else ""))
@@ -312,35 +311,38 @@ class BlockerService : AccessibilityService() {
         }
     }
 
-    // ---- DNS VPN: session ke saath, ya (switch ON ho to) sirf tab jab browser screen par ho ----
+    // ---- DNS VPN: session ke saath; (switch ON ho to) sirf tab jab browser screen par ho ----
     private var lastVpnStartAt = 0L
     private var lastBrowserScanAt = 0L
     private var browserSeenAt = 0L
 
     private fun syncVpn() {
         val now = SystemClock.elapsedRealtime()
-        var want = (Prefs.feature(this, "web_vpn", false) || (Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false))) &&
-            Prefs.isActive(this) &&
-            (Prefs.feature(this, "web", false) || Prefs.feature(this, "web_adult", true))
+        val session = Prefs.isActive(this) &&
+            (Prefs.feature(this, "web_vpn", false) || (Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false))) &&
+            (Prefs.feature(this, "web", false) || adultNow())
+        var want = session
         val lock = DnsBlockService.allowListWanted(this)
-        if (want && !lock && Prefs.feature(this, "web_vpn_browser", false)) {
-            if (now - lastBrowserScanAt >= 100L) {
+        // Switch ke hisaab se: VPN sirf tab jab browser screen par ho.
+        if (want && Prefs.feature(this, "web_vpn_browser", true)) {
+            if (now - lastBrowserScanAt >= 50L) {
                 lastBrowserScanAt = now
-                if (browserOnScreen()) browserSeenAt = now
+                val seen = browserOnScreen()
+                if (seen == true || (seen == null && DnsBlockService.running)) browserSeenAt = maxOf(browserSeenAt, now)
             }
-            // Notification shade jaise pal bhar ke badlav par VPN baar baar band-chalu na ho, isliye 4 sec rukte hain.
-            want = browserSeenAt != 0L && now - browserSeenAt < 4000L
+            want = browserSeenAt != 0L && now - browserSeenAt < 400L
+            handler.removeCallbacks(vpnRecheck)
+            if (want) handler.postDelayed(vpnRecheck, 200L)
         }
         if (!want) noFilterSince = 0L
         if (want == DnsBlockService.running && (!want || DnsBlockService.lockdown == lock)) return
         try {
             if (want) {
-                if (now - lastVpnStartAt < 3000L) return
+                if (now - lastVpnStartAt < 300L) return
                 lastVpnStartAt = now
                 if (android.net.VpnService.prepare(this) == null) startService(Intent(this, DnsBlockService::class.java))
                 else GuardLog.add("DNS", "vpn", "VPN ki permission nahi mili: Features me switch dobara chalao")
             } else {
-                // Chalti VPN stopService se band nahi hoti (system usse juda rehta hai), isliye band karne ka sandesh bhejte hain.
                 startService(Intent(this, DnsBlockService::class.java).setAction(DnsBlockService.ACTION_STOP))
             }
         } catch (e: Exception) {
@@ -348,22 +350,38 @@ class BlockerService : AccessibilityService() {
         }
     }
 
-    /** Browser ka window khulne ki khabar aate hi VPN chalu, agle check ka intezaar nahi. */
-    private fun vpnOnBrowserEvent(event: AccessibilityEvent) {
-        if (!Prefs.feature(this, "web_vpn_browser", false) || !Prefs.feature(this, "web_vpn", false)) return
-        val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName || !isBrowser(pkg) || verdict(pkg).first) return
-        browserSeenAt = SystemClock.elapsedRealtime()
+    private val vpnRecheck = Runnable { syncVpn() }
+
+    private fun adultNow(): Boolean = Prefs.feature(this, "web_adult", true)
+
+    private val browserLabels: Set<String> by lazy {
+        (urlBarIds.keys + phoneBrowsers).mapNotNull { p ->
+            try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString().lowercase() } catch (_: Exception) { null }
+        }.toSet()
+    }
+
+    /** Browser ke icon par tap hote hi VPN chalu, window khulne ka intezaar nahi. */
+    private fun browserTapped(event: AccessibilityEvent) {
+        if (!Prefs.isActive(this)) return
+        val name = (event.text.firstOrNull() ?: event.contentDescription)?.toString()?.trim()?.lowercase() ?: return
+        if (name !in browserLabels) return
+        browserSeenAt = SystemClock.elapsedRealtime() + 1200L
         syncVpn()
     }
 
-    /** Koi browser (jo abhi block nahi hai) screen par hai? Split-screen aur floating window bhi ginte hain. */
-    private fun browserOnScreen(): Boolean {
+    private fun vpnOnBrowserEvent(event: AccessibilityEvent) {
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || !isBrowser(pkg) || (Prefs.isActive(this) && verdict(pkg).first)) return
+        browserSeenAt = maxOf(browserSeenAt, SystemClock.elapsedRealtime())
+        syncVpn()
+    }
+
+    /** null = abhi koi app window nahi (notification shade jaisa): pichhli haalat rakho. */
+    private fun browserOnScreen(): Boolean? {
         if (!getSystemService(PowerManager::class.java).isInteractive) return false
-        return snapshot().any {
-            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.pkg.isNotEmpty() && it.pkg != packageName &&
-                isBrowser(it.pkg) && !verdict(it.pkg).first
-        }
+        val apps = snapshot().filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.pkg.isNotEmpty() }
+        if (apps.isEmpty()) return null
+        return apps.any { it.pkg != packageName && isBrowser(it.pkg) && (!Prefs.isActive(this) || !verdict(it.pkg).first) }
     }
 
     private fun isNewInstall(pkg: String): Boolean {
@@ -422,7 +440,8 @@ class BlockerService : AccessibilityService() {
                 keepAwake(false)
                 chimeState = null
             }
-            if (active && getSystemService(PowerManager::class.java).isInteractive) guardWindows()
+            val screen = getSystemService(PowerManager::class.java).isInteractive
+            if (active && screen) guardWindows()
             handler.postDelayed(this, if (active) 250L else 2000L)
         }
     }
@@ -739,8 +758,8 @@ class BlockerService : AccessibilityService() {
     private var lastQuickWebAt = 0L
 
     private fun checkWebsite(pkg: String, inBreak: Boolean, quick: Boolean = false) {
-        val webOn = Prefs.feature(this, "web", false)
-        val adultOn = Prefs.feature(this, "web_adult", true)
+        val webOn = Prefs.feature(this, "web", false) && Prefs.isActive(this)
+        val adultOn = adultNow()
         if (!webOn && !adultOn) return
         val now = SystemClock.elapsedRealtime()
         // Block karne ke baad page badalne ka thoda time do.
@@ -754,6 +773,7 @@ class BlockerService : AccessibilityService() {
         var found = bar?.text?.toString()?.let { siteHost(it) }
         var title = ""
         var barText = ""
+        var shown = "" // realme Browser page ka naam alag node me rakhta hai
         // Tez check sirf address bar dekhta hai; poora page wala check 250ms wale chakkar me hota hai.
         if (found == null && quick) return
         if (found == null) {
@@ -762,6 +782,7 @@ class BlockerService : AccessibilityService() {
             found = page.bars.firstNotNullOfOrNull { n -> siteHost(n.text?.toString() ?: "") }
             if (found == null) {
                 title = page.title
+                if (pkg in phoneBrowsers) shown = root.findAccessibilityNodeInfosByViewId("$pkg:id/web_title").firstOrNull()?.text?.toString()?.lowercase() ?: ""
                 barText = page.bars.joinToString(" ") { it.text?.toString() ?: "" }
                 if (now - lastWebDebugAt > 15_000L) {
                     lastWebDebugAt = now
@@ -795,7 +816,7 @@ class BlockerService : AccessibilityService() {
         } else {
             // Sirf naam se "allow" tay nahi ho sakta, isliye allow mode me yahan sirf adult.
             (if (!inBreak && !allowOnly) siteInTitle(title, blockSites) else null)
-                ?: (if (adultOn && adultTitle.containsMatchIn(title)) "adult site" else null)
+                ?: (if (adultOn && (adultTitle.containsMatchIn(title) || adultTitle.containsMatchIn(shown))) "adult site" else null)
                 ?: return
         }
 
@@ -824,6 +845,14 @@ class BlockerService : AccessibilityService() {
         Prefs.addBlocked(this)
         Toast.makeText(this, "Website blocked: $host", Toast.LENGTH_SHORT).show()
     }
+
+    /** Block ke baad browser ko kahan bhejein. Allow-list me google.com band ho sakta hai, isliye pehli allowed site. */
+    private fun safeSite(): String? =
+        if (Prefs.isActive(this) && Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false) && Prefs.breakLeftMs(this) == 0L)
+            webSites(true).firstOrNull { !isAdult(it) }
+        else "google.com"
+
+    private val loggedHosts = HashSet<String>()
 
     private val privateClickRe = Regex("(incognito|inprivate|private) (tab|window)|in incognito|secret mode|गुप्त", RegexOption.IGNORE_CASE)
     private val inAppBrowsers = setOf("com.google.android.googlequicksearchbox", "org.telegram.messenger", "com.facebook.katana", "com.instagram.android")
@@ -861,7 +890,7 @@ class BlockerService : AccessibilityService() {
 
     private fun blockPrivateClick(event: AccessibilityEvent) {
         if (!Prefs.isActive(this)) return
-        if (!Prefs.feature(this, "web", false) && !Prefs.feature(this, "web_adult", true)) return
+        if (!Prefs.feature(this, "web", false) && !adultNow()) return
         val pkg = event.packageName?.toString() ?: return
         if (!isBrowser(pkg)) return
         val t = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).trim().lowercase()
@@ -869,7 +898,7 @@ class BlockerService : AccessibilityService() {
         handler.postDelayed({
             try {
                 startActivity(
-                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://google.com")).setPackage(pkg)
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://" + (safeSite() ?: "google.com"))).setPackage(pkg)
                         .putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, packageName)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
@@ -921,7 +950,7 @@ class BlockerService : AccessibilityService() {
 
     /** Lagbhag har 250ms me kisi bhi app ki poori screen padhta hai: private/incognito tab ya adult content ho to hata deta hai. */
     private fun checkScreen(pkg: String): Boolean {
-        if (!Prefs.feature(this, "web", false) && !Prefs.feature(this, "web_adult", true)) return false
+        if (!Prefs.feature(this, "web", false) && !adultNow()) return false
         val now = SystemClock.elapsedRealtime()
         if (now - lastScanAt < 200L || now - lastWebBlockAt < 1500L) return false
         lastScanAt = now
@@ -943,14 +972,14 @@ class BlockerService : AccessibilityService() {
                 val t = (n.text?.toString()?.ifBlank { null } ?: n.contentDescription?.toString() ?: "").trim().lowercase()
                 // Sirf wahi nishaan jo private mode KHULA hone par dikhte hain, normal mode ke menu/button nahi
                 val id = n.viewIdResourceName?.substringAfter('/') ?: ""
-                if (browser && !web && !n.isEditable && (privateRe.containsMatchIn(t) || id.contains("incognito_badge"))) {
+                if (browser && !web && !n.isEditable && Prefs.isActive(this) && (privateRe.containsMatchIn(t) || id.contains("incognito_badge"))) {
                     why = "private/incognito tab"
                     proof = " [" + id + ": " + t.take(50) + "]"
                 }
                 val isBar = listOf("url", "address", "omnibox", "location").any { id.contains(it) }
-                if (browser && !web && isBar && !n.isFocused && Prefs.feature(this, "web_adult", true) && adultSearchRe.containsMatchIn(t)) why = "adult search"
+                if (browser && !web && isBar && !n.isFocused && adultNow() && adultSearchRe.containsMatchIn(t)) why = "adult search"
                 // chat me akela "xxx" (kisses) na gine
-                if (full && !n.isEditable) adultHits += adultTitle.findAll(t).count { browser || !it.value.equals("xxx", true) }
+                if (full && !n.isEditable && (web || !browser)) adultHits += adultTitle.findAll(t).count { browser || !it.value.equals("xxx", true) }
                 if (why == null && adultHits >= 2) why = "adult content"
             }
             if (full || !web) for (c in 0 until n.childCount) n.getChild(c)?.let { queue.add(it to web) }
@@ -959,10 +988,11 @@ class BlockerService : AccessibilityService() {
         val again = now - lastWebBlockAt < 6000L
         lastWebBlockAt = now
         var moved = false
-        if (browser && !again) {
+        val safe = safeSite()
+        if (browser && !again && safe != null) {
             try {
                 startActivity(
-                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://google.com"))
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://$safe"))
                         .setPackage(pkg)
                         .putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, packageName)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1069,7 +1099,7 @@ class BlockerService : AccessibilityService() {
             } catch (e: Exception) { null }
             // PiP video Home/Back se band nahi hota, isliye blocked app ka video pause karo
             if (pip != null && verdict(pip).first) pauseMedia()
-            if (now - lastSplitScanAt >= 1000L && Prefs.feature(this, "web_adult", true)) {
+            if (now - lastSplitScanAt >= 1000L && adultNow()) {
                 lastSplitScanAt = now
                 val bad = try {
                     windows.firstOrNull { w ->

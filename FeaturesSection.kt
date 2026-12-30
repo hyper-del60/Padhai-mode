@@ -338,12 +338,12 @@ private fun VpnRow() {
             }
         })
     }
-    var browserOnly by remember { mutableStateOf(Prefs.feature(ctx, "web_vpn_browser", false)) }
+    var browserOnly by remember { mutableStateOf(Prefs.feature(ctx, "web_vpn_browser", true)) }
     Row(inner, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("VPN only while a browser is open", fontWeight = FontWeight.Medium)
             Text(
-                if (on) "In a session the VPN starts when you open Chrome or any browser, and turns off a few seconds after you leave it."
+                if (on) "In a session the VPN starts when you open Chrome or any browser, and turns off as soon as you leave it."
                 else "Turn on Strong block (VPN) first.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )

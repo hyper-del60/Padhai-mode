@@ -31,14 +31,14 @@ class DnsBlockService : VpnService() {
         /** true = chalti tunnel "Only listed sites" wali hai. */
         @Volatile var lockdown = false
         fun allowListWanted(c: Context): Boolean =
-            Build.VERSION.SDK_INT >= 29 && Prefs.feature(c, "web", false) && Prefs.feature(c, "web_allow", false)
+            Prefs.isActive(c) && Prefs.feature(c, "web", false) && Prefs.feature(c, "web_allow", false)
         const val ACTION_STOP = "com.padhai.mode.VPN_STOP"
         private const val DNS_IP = "10.77.0.1"
         private const val TUN_IP = "10.77.0.2"
     }
 
     @Volatile private var tun: ParcelFileDescriptor? = null
-    @Volatile private var proxy: AllowProxy? = null
+    @Volatile private var relay: TcpRelay? = null
 
     private fun blockedForProxy(host: String): Boolean =
         if (BlockerService.alive) BlockerService.hostBlocked(host) else Prefs.isActive(this)
@@ -52,7 +52,7 @@ class DnsBlockService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopTunnel()
-            stopSelf()
+            stopSelf(startId) // turant dobara chalu karne ka sandesh peeche ho to wo na khoye
             return START_NOT_STICKY
         }
         if (tun != null && lockdown != allowListWanted(this)) stopTunnel()
@@ -63,8 +63,8 @@ class DnsBlockService : VpnService() {
     /** VPN tabhi band hoti hai jab tunnel band ho. */
     private fun stopTunnel() {
         running = false
-        proxy?.stop()
-        proxy = null
+        relay?.stop()
+        relay = null
         val t = tun ?: return
         tun = null
         try { t.close() } catch (_: Exception) { }
@@ -84,26 +84,17 @@ class DnsBlockService : VpnService() {
         for (p in browsers) try { b.addAllowedApplication(p) } catch (_: Exception) { }
         // Zaroori: VPN me sirf IPv4 likha ho to Android in browsers ka IPv6 internet band kar deta hai,
         // aur Jio jaise IPv6 network par net atakta hai. IPv6 ko seedha jane do.
-        if (lock && Build.VERSION.SDK_INT >= 29) {
-            // Allow-list: browser ka saara seedha internet VPN me ruk jata hai; bahar jaane ka raasta sirf proxy.
-            try {
-                val p = AllowProxy { blockedForProxy(it) }
-                proxy = p
-                b.addRoute("0.0.0.0", 0).addAddress("fd00:6e65:786f::2", 128).addRoute("::", 0)
-                    .setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", p.port))
-            } catch (e: Exception) {
-                GuardLog.add("DNS", "vpn", "allow-list filter shuru nahi hua: " + e.javaClass.simpleName)
-                stopTunnel()
-                stopSelf()
-                return
-            }
+        if (lock) {
+            // Allow-list: browser ka poora IPv4 VPN se (IPv6 band, to browser IPv4 par aata hai). Proxy ki zaroorat nahi.
+            b.addRoute("0.0.0.0", 0)
+            relay = TcpRelay { blockedForProxy(it) }
         } else {
             try { b.allowFamily(OsConstants.AF_INET6) } catch (_: Exception) { }
         }
         val t = try { b.establish() } catch (e: Exception) { null }
         if (t == null) {
-            proxy?.stop()
-            proxy = null
+            relay?.stop()
+            relay = null
             GuardLog.add("DNS", "vpn", "VPN shuru nahi hua (permission ya dusra VPN)")
             stopSelf()
             return
@@ -133,7 +124,7 @@ class DnsBlockService : VpnService() {
         while (tun === t) {
             if (SystemClock.elapsedRealtime() - sweptAt > 1000L) {
                 sweptAt = SystemClock.elapsedRealtime()
-                proxy?.dropBlocked()
+                relay?.dropBlocked()
             }
             // Packet aane tak ruko; bina iske loop lagataar ghoomta aur battery khata hai.
             val n = try {
@@ -155,14 +146,30 @@ class DnsBlockService : VpnService() {
     private fun handle(pkt: ByteArray, out: FileOutputStream) {
         if (pkt.size < 28 || (pkt[0].toInt() shr 4) != 4) return
         val ihl = (pkt[0].toInt() and 0x0F) * 4
+        if (pkt[9].toInt() == 6) {
+            relay?.onPacket(pkt, out)
+            return
+        }
         if (pkt[9].toInt() != 17 || pkt.size < ihl + 8) return
         val sport = ((pkt[ihl].toInt() and 0xFF) shl 8) or (pkt[ihl + 1].toInt() and 0xFF)
         val dport = ((pkt[ihl + 2].toInt() and 0xFF) shl 8) or (pkt[ihl + 3].toInt() and 0xFF)
-        if (dport != 53) return
+        if (dport != 53) {
+            relay?.reject(pkt, out)
+            return
+        }
         val dns = pkt.copyOfRange(ihl + 8, pkt.size)
         val name = qname(dns) ?: return
         val srcIp = pkt.copyOfRange(12, 16)
         val dstIp = pkt.copyOfRange(16, 20)
+        var q = 12
+        while (q + 2 < dns.size && dns[q].toInt() != 0) q += (dns[q].toInt() and 0xFF) + 1
+        val type = if (q + 2 < dns.size) ((dns[q + 1].toInt() and 0xFF) shl 8) or (dns[q + 2].toInt() and 0xFF) else 0
+        // Allow-list me IPv6 (28) aur HTTPS (65, ECH) record khali, taaki site ka naam dikhta rahe.
+        if (lockdown && (type == 28 || type == 65)) {
+            val empty = nxdomain(dns).also { it[3] = 0x80.toByte() }
+            synchronized(out) { out.write(reply(srcIp, dstIp, sport, empty)) }
+            return
+        }
         if (BlockerService.hostBlocked(name)) {
             BlockerService.onDnsBlocked(name, ownerPkg(sport))
             synchronized(out) { out.write(reply(srcIp, dstIp, sport, nxdomain(dns))) }
