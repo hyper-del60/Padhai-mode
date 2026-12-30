@@ -1,0 +1,460 @@
+package com.padhai.mode
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * Spatial UI Settings screen for Padhai-mode (`com.padhai.mode`).
+ *
+ * Includes:
+ * - DEFAULT SETUP card mirroring real live SetupCheck rows (Accessibility, Notifications, Battery, Exact alarm).
+ * - Exact live subtitles from FeaturesSection.kt (no generic placeholder copy).
+ * - Light/dark-safe spatialGlassFill() (no silver/grey band bug).
+ * - Solid-fade sticky header backing covering the status bar area too (no scroll overlap).
+ * - Opaque Close | Focus bottom bar (no icon/text clash).
+ * - OLED Teal + Lavender backdrop glow fallback for monochrome themes.
+ */
+
+data class SettingsUiState(
+    val accessibilityOk: Boolean = false,
+    val notificationsOk: Boolean = false,
+    val batteryUnrestricted: Boolean = false,
+    val exactAlarmOk: Boolean = false,
+    val blockNewApps: Boolean = false,
+    val websiteBlock: Boolean = false,
+    val blockAdultSites: Boolean = false,
+    val strongVpnBlock: Boolean = false,
+    val vpnOnlyInBrowser: Boolean = false,
+    val blockYtShorts: Boolean = false,
+    val blockIgReels: Boolean = false,
+    val muteNotificationsDnd: Boolean = false,
+    val clockChangeWarning: Boolean = false,
+    val quickPresets: Boolean = true,
+    val showHistory7Day: Boolean = true,
+    val mostTriedApps: Boolean = true,
+    val dailyGoalMin: Int = 120,
+    val focusActive: Boolean = false
+)
+
+@Composable
+fun SettingsScreen(
+    state: SettingsUiState,
+    onBack: () -> Unit,
+    onFocusAction: () -> Unit,
+    onSetupClick: (String) -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onGoalClick: () -> Unit,
+    isDark: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val palette = rememberSpatialPalette(isDark = isDark)
+
+    SpatialBackdrop(palette = palette, modifier = modifier) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(
+                top = 92.dp, // Clears SpatialStickyHeader pill cleanly
+                bottom = 104.dp, // Clears SpatialBottomBar cleanly
+                start = 16.dp,
+                end = 16.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // 1. DEFAULT SETUP card (mirrors live SetupCheck rows)
+            item {
+                SpatialSectionCard(
+                    label = "DEFAULT SETUP",
+                    palette = palette,
+                    highlight = !(state.accessibilityOk && state.notificationsOk && state.batteryUnrestricted && state.exactAlarmOk)
+                ) {
+                    SetupStatusRow(
+                        title = "Accessibility",
+                        ok = state.accessibilityOk,
+                        palette = palette,
+                        onClick = { onSetupClick("accessibility") },
+                        icon = { tint -> GlyphShield(tint, Modifier.size(18.dp)) }
+                    )
+                    SpatialDivider(palette)
+                    SetupStatusRow(
+                        title = "Notifications",
+                        ok = state.notificationsOk,
+                        palette = palette,
+                        onClick = { onSetupClick("notifications") },
+                        icon = { tint -> GlyphBell(tint, Modifier.size(18.dp)) }
+                    )
+                    SpatialDivider(palette)
+                    SetupStatusRow(
+                        title = "Battery: Unrestricted",
+                        ok = state.batteryUnrestricted,
+                        palette = palette,
+                        onClick = { onSetupClick("battery") },
+                        icon = { tint -> GlyphBattery(tint, Modifier.size(18.dp)) }
+                    )
+                    SpatialDivider(palette)
+                    SetupStatusRow(
+                        title = "Exact alarm",
+                        ok = state.exactAlarmOk,
+                        palette = palette,
+                        onClick = { onSetupClick("alarm") },
+                        icon = { tint -> GlyphClock(tint, Modifier.size(18.dp)) }
+                    )
+                }
+            }
+
+            // 2. Blocking card with exact live subtitles from FeaturesSection.kt
+            item {
+                SpatialSectionCard(label = "BLOCKING", palette = palette) {
+                    SpatialToggleRow(
+                        title = "Block newly installed apps",
+                        subtitle = "Apps installed after the session starts won't open, even in breaks.",
+                        checked = state.blockNewApps,
+                        palette = palette,
+                        icon = { tint -> GlyphShield(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("block_new_apps", it) }
+                    )
+                    SpatialDivider(palette)
+                    SpatialToggleRow(
+                        title = "Website block",
+                        subtitle = "Reads the address bar in Chrome, Brave, Edge, Samsung Internet, Firefox, Opera, DuckDuckGo and the phone Browser during a session. Adult sites stay blocked in breaks too.",
+                        checked = state.websiteBlock,
+                        palette = palette,
+                        icon = { tint -> GlyphGlobe(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("website_block", it) }
+                    )
+                    SpatialDivider(palette)
+                    SpatialToggleRow(
+                        title = "Block adult (porn) sites",
+                        subtitle = "Adult sites stay blocked in breaks too.",
+                        checked = state.blockAdultSites,
+                        palette = palette,
+                        icon = { tint -> GlyphShield(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("web_adult", it) }
+                    )
+                    SpatialDivider(palette)
+                    SpatialToggleRow(
+                        title = "Strong block (VPN)",
+                        subtitle = "Blocks the sites at network level in every browser, even Realme Browser or a page that is already open and logged in. One-time VPN permission. Allowed apps like YouTube app are not affected.",
+                        checked = state.strongVpnBlock,
+                        palette = palette,
+                        icon = { tint -> GlyphShield(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("strong_vpn", it) }
+                    )
+                    SpatialDivider(palette)
+                    SpatialToggleRow(
+                        title = "VPN only while a browser is open",
+                        subtitle = if (state.strongVpnBlock) {
+                            "In a session the VPN starts when you open Chrome or any browser, and turns off as soon as you leave it."
+                        } else {
+                            "Turn on Strong block (VPN) first."
+                        },
+                        checked = state.vpnOnlyInBrowser,
+                        palette = palette,
+                        enabled = state.strongVpnBlock,
+                        icon = { tint -> GlyphGlobe(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("vpn_browser_only", it) }
+                    )
+                    SpatialDivider(palette)
+                    SpatialToggleRow(
+                        title = "Block YouTube Shorts",
+                        subtitle = "Best-effort: pressing Back when the Shorts screen opens in YouTube. May stop working after app updates.",
+                        checked = state.blockYtShorts,
+                        palette = palette,
+                        icon = { tint -> GlyphFocus(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("block_yt_shorts", it) }
+                    )
+                    SpatialDivider(palette)
+                    SpatialToggleRow(
+                        title = "Block Instagram Reels",
+                        subtitle = "Best-effort: pressing Back when the Reels screen opens in Instagram. May stop working after app updates.",
+                        checked = state.blockIgReels,
+                        palette = palette,
+                        icon = { tint -> GlyphFocus(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("block_ig_reels", it) }
+                    )
+                }
+            }
+
+            // 3. Focus & Alerts card with exact live subtitles
+            item {
+                SpatialSectionCard(label = "FOCUS & ALERTS", palette = palette) {
+                    SpatialToggleRow(
+                        title = "Mute notifications in focus",
+                        subtitle = "Do Not Disturb during focus time only; alarms and priority calls still ring.",
+                        checked = state.muteNotificationsDnd,
+                        palette = palette,
+                        icon = { tint -> GlyphBell(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("dnd_focus", it) }
+                    )
+                    SpatialDivider(palette)
+                    SpatialToggleRow(
+                        title = "Clock-change warning",
+                        subtitle = "Notify if the phone clock is changed during a session.",
+                        checked = state.clockChangeWarning,
+                        palette = palette,
+                        icon = { tint -> GlyphClock(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("clock_warn", it) }
+                    )
+                    SpatialDivider(palette)
+                    SpatialToggleRow(
+                        title = "Quick presets",
+                        subtitle = "Study, Exam, Revision, Sprint buttons on the start screen.",
+                        checked = state.quickPresets,
+                        palette = palette,
+                        icon = { tint -> GlyphFocus(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("quick_presets", it) }
+                    )
+                }
+            }
+
+            // 4. Display & Daily goal card with exact live subtitles
+            item {
+                SpatialSectionCard(label = "DISPLAY", palette = palette) {
+                    SpatialToggleRow(
+                        title = "Show 7-day history",
+                        subtitle = "Bar chart of your last 7 days.",
+                        checked = state.showHistory7Day,
+                        palette = palette,
+                        icon = { tint -> GlyphClock(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("show_history", it) }
+                    )
+                    SpatialDivider(palette)
+                    SpatialToggleRow(
+                        title = "Most tried apps",
+                        subtitle = "Counts which blocked apps you tried to open.",
+                        checked = state.mostTriedApps,
+                        palette = palette,
+                        icon = { tint -> GlyphShield(tint, Modifier.size(18.dp)) },
+                        onCheckedChange = { onToggle("most_tried_apps", it) }
+                    )
+                    SpatialDivider(palette)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onGoalClick)
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SpatialIconBadge(palette = palette) { tint ->
+                            GlyphClock(tint, Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Daily goal", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "Tap to change. Sets the daily progress bar.",
+                                color = palette.subText,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        val goalLabel = if (state.dailyGoalMin <= 0) "Off" else "${state.dailyGoalMin} min"
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.accent.copy(alpha = 0.16f))
+                                .border(1.dp, palette.accent.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(goalLabel, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sticky Settings header with edge-to-edge solid-fade backing (covers status bar too)
+        SpatialStickyHeader(
+            title = "Settings",
+            subtitle = "Analytics and system health",
+            palette = palette,
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        // Opaque bottom action bar (Close | Focus)
+        SpatialBottomBar(
+            palette = palette,
+            focusActive = state.focusActive,
+            onClose = onBack,
+            onFocus = onFocusAction,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+    }
+}
+
+@Composable
+private fun SpatialSectionCard(
+    label: String,
+    palette: SpatialPalette,
+    highlight: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .spatialCard(palette, radius = 22.dp, highlight = highlight)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Text(
+            text = label,
+            color = palette.accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.1.sp
+        )
+        Spacer(Modifier.height(6.dp))
+        content()
+    }
+}
+
+@Composable
+private fun SpatialIconBadge(
+    palette: SpatialPalette,
+    ok: Boolean? = null,
+    content: @Composable (Color) -> Unit
+) {
+    val bg = when (ok) {
+        true -> palette.good.copy(alpha = 0.16f)
+        false -> palette.bad.copy(alpha = 0.16f)
+        null -> palette.accent.copy(alpha = 0.14f)
+    }
+    val tint = when (ok) {
+        true -> palette.good
+        false -> palette.bad
+        null -> palette.accent
+    }
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        content(tint)
+    }
+}
+
+@Composable
+private fun SetupStatusRow(
+    title: String,
+    ok: Boolean,
+    palette: SpatialPalette,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SpatialIconBadge(palette = palette, ok = ok, content = icon)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = title,
+            color = palette.text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+        if (ok) {
+            GlyphCheck(tint = palette.good, modifier = Modifier.size(18.dp))
+        } else {
+            Text("Fix", color = palette.bad, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun SpatialToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    palette: SpatialPalette,
+    enabled: Boolean = true,
+    icon: @Composable (Color) -> Unit,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SpatialIconBadge(palette = palette, content = icon)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = if (enabled) palette.text else palette.subText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = palette.subText,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = if (palette.isDark) Color(0xFF0A0F14) else Color.White,
+                checkedTrackColor = palette.accent,
+                uncheckedThumbColor = palette.subText,
+                uncheckedTrackColor = if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+            )
+        )
+    }
+}
+
+@Composable
+private fun SpatialDivider(palette: SpatialPalette) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(
+                if (palette.isDark) Color.White.copy(alpha = 0.07f)
+                else Color.Black.copy(alpha = 0.06f)
+            )
+    )
+}
