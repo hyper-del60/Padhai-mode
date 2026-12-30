@@ -127,26 +127,20 @@ fun NewHomeScreen(
             refresh()
         }
         var focusMode by rememberSaveable { mutableStateOf(false) }
-        var setup by rememberSaveable { mutableStateOf(false) }
-        // Setup kahin se bhi khule, Back usi screen par le jata hai.
-        var setupFrom by rememberSaveable { mutableStateOf(0) }
-        val openSetup: () -> Unit = { if (!setup) setupFrom = tab; setup = true; tab = 3 }
-        val closeSetup: () -> Unit = { setup = false; tab = setupFrom }
         var pomoScreen by rememberSaveable { mutableStateOf(false) }
-        BackHandler(focusMode || setup || pomoScreen) { focusMode = false; pomoScreen = false; if (setup) closeSetup() }
-        SideEffect { wallScreen = if (focusMode) 3 else tab }
+        BackHandler(focusMode || pomoScreen) { focusMode = false; pomoScreen = false }
+        SideEffect { wallScreen = if (focusMode) 3 else minOf(tab, 3) }
         if (focusMode) {
             FocusModeScreen(minutes, onMinutes, serviceOn, begin) { focusMode = false }
         } else Column(Modifier.fillMaxSize()) {
-            val gear: @Composable () -> Unit = { HeaderButton(Ic.Gear, openSetup, Modifier.offset(x = 12.dp)) }
             when {
-                tab == 0 -> HomeHeader(streak, openSetup)
+                tab == 0 -> HomeHeader(streak)
                 tab == 1 && pomoScreen -> NewHeader("Pomodoro", { pomoScreen = false }) {
                     NChip(if (pomodoro == 0) "Off" else "On", pomodoro != 0) { onPomodoro(if (pomodoro == 0) 6 else 0) }
                 }
-                tab == 3 && !setup -> NewHeader("Stats", { tab = 0 }, gear)
-                tab == 3 -> NewHeader(TabTitles[3], closeSetup)
-                else -> NewHeader(TabTitles[tab], { tab = 0 }, gear)
+                tab == 3 -> NewHeader("Stats", { tab = 0 })
+                tab == 4 -> NewHeader(TabTitles[3], { tab = 0 })
+                else -> NewHeader(TabTitles[tab], { tab = 0 })
             }
             key(tab) {
                 Column(
@@ -159,7 +153,7 @@ fun NewHomeScreen(
                 minutes = minutes.toInt(),
                 todayMs = todayMs,
                 goalMin = Prefs.goalMinutes(ctx),
-                onGoal = openSetup,
+                onGoal = { tab = 4 },
                 onOptions = { showOpts = !showOpts },
                 onPlay = { focusMode = true },
                 alertsOn = alerts,
@@ -242,9 +236,8 @@ fun NewHomeScreen(
                         2 -> {
                             SettingsFolders(pomodoro, 2)
                         }
+                        3 -> StatsScreen()
                         else -> {
-                            if (!setup) StatsScreen()
-                            else {
                             FolderCard("Appearance") {
                                 Text("Theme", fontSize = 13.sp, color = Ds.Muted)
                                 WallpaperChips()
@@ -258,12 +251,11 @@ fun NewHomeScreen(
                                 GuardLogButton()
                             }
                             }
-                            }
                         }
                     }
                 }
             }
-            NexoTabBar(tab) { tab = it; setup = false; pomoScreen = false }
+            NexoTabBar(tab) { tab = it; pomoScreen = false }
         }
     }
 

@@ -171,7 +171,8 @@ fun NexoTabBar(selected: Int, inset: Boolean = true, onSelect: (Int) -> Unit) {
     val shape = RoundedCornerShape(30.dp)
     Row((if (inset) Modifier.navigationBarsPadding() else Modifier).padding(16.dp, 8.dp, 16.dp, 12.dp).fillMaxWidth().clip(shape)
         .background(themed(tc(0xE6100C1F), tc(0xEE161522))).border(1.dp, Edge, shape).padding(6.dp)) {
-        listOf("Focus", "Rules", "Timers", "Stats").forEachIndexed { i, name ->
+        // Naye design me paanchva tab Setup (Progress & Setup), sabse aakhri.
+        themed(listOf("Focus", "Rules", "Timers", "Stats", "Setup"), listOf("Focus", "Rules", "Timers", "Stats")).forEachIndexed { i, name ->
             val on = i == selected
             val tint = if (on) themed(Color.White, Lilac) else Dim
             Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(if (on) themed(tc(0xFF32205F), Lilac.copy(alpha = 0.2f)) else Color.Transparent)
@@ -193,12 +194,23 @@ fun NexoTabBar(selected: Int, inset: Boolean = true, onSelect: (Int) -> Unit) {
                             drawLine(hand, Offset(10 * u, 10 * u), Offset(6.5f * u, 10 * u), 1.7f * u, StrokeCap.Round)
                         }
                         // Bar chart
-                        else -> listOf(1.5f to 9f, 8f to 3f, 14.5f to 6f).forEach { (x, y) ->
+                        3 -> listOf(1.5f to 9f, 8f to 3f, 14.5f to 6f).forEach { (x, y) ->
                             drawRoundRect(tint, Offset(x * u, y * u), Size(4 * u, (18f - y) * u), CornerRadius(u), style = st)
+                        }
+                        // Gear (Setup)
+                        else -> {
+                            drawCircle(tint, 5.5f * u, style = st)
+                            drawCircle(tint, 1.8f * u, style = st)
+                            for (k in 0 until 8) {
+                                val a = Math.toRadians(k * 45.0)
+                                val x = Math.cos(a).toFloat()
+                                val y = Math.sin(a).toFloat()
+                                line(10f + x * 6f, 10f + y * 6f, 10f + x * 8.5f, 10f + y * 8.5f)
+                            }
                         }
                     }
                 }
-                Text(name, fontSize = 12.sp, color = tint)
+                Text(name, fontSize = 12.sp, color = tint, maxLines = 1)
             }
         }
     }

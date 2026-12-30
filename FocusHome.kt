@@ -17,20 +17,10 @@ private val V get() = tc(0xFF8B5CF6)
 private val Soft get() = tc(0xFFB9A2FF)
 
 @Composable
-fun HomeHeader(streak: Int, onSetup: () -> Unit) {
+fun HomeHeader(streak: Int) {
     val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val greet = if (hour < 12) "Good morning" else if (hour < 17) "Good afternoon" else "Good evening"
-    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Ds.Margin, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.End) {
-            Row(
-                Modifier.height(40.dp).clip(CircleShape).background(Ds.Card).border(1.dp, Ds.Edge, CircleShape)
-                    .clickable(onClick = onSetup).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NIcon(Ic.Gear, 18.dp)
-                Text("Progress & Setup", Modifier.padding(start = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Ds.Ink)
-            }
-        }
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = Ds.Margin, end = Ds.Margin, top = 20.dp, bottom = 8.dp)) {
         Text(greet, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ds.Ink)
         if (streak > 0) Text("$streak-day streak", Modifier.padding(top = 4.dp), fontSize = 13.sp, color = Ds.Muted)
     }
