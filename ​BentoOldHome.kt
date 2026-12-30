@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.sp
  * `SetupCheck`, `BackgroundRow`, `GuardLogButton`, `NexoSwitch`) and exact callbacks
  * from `MainActivity.kt` — zero app logic or permissions are touched.
  */
+private val BentoStudyProfiles = listOf("Exam Mode", "Lecture", "Deep Work", "Coding")
+
 @Composable
 fun BentoOldHome(
     tab: Int,
@@ -153,9 +155,10 @@ fun BentoOldHome(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                DialRing(minutes / 180f, "${minutes.toInt()} min", profile)
-                                TextButton(onClick = { onPomodoro(nextPomo(pomodoro)) }) {
-                                    Text("Pomo: " + pomoLabel(pomodoro), color = accentFill)
+                                DialRing(minutes / 180f, "${minutes.toInt()} min", profile) {
+                                    TextButton(onClick = { onPomodoro(nextPomo(pomodoro)) }) {
+                                        Text("Pomo: " + pomoLabel(pomodoro), color = accentFill)
+                                    }
                                 }
                                 StudySlider(minutes, onMinutes)
                                 Spacer(Modifier.height(6.dp))
@@ -266,7 +269,7 @@ fun BentoOldHome(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                StudyProfiles.forEach { p ->
+                                BentoStudyProfiles.forEach { p ->
                                     ProfileChip(p, p == profile) { onProfile(p) }
                                 }
                             }
