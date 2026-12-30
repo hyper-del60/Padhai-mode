@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,35 +33,33 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Spatial UI token bundle mapped directly to Padhai-mode's theme.
- * Supports both light and dark surfaces and protects against monochrome accents.
+ * Spatial UI layer aligned 1:1 with Padhai-mode's real purple/violet Silk aesthetic.
+ * UI-only layer — changes no app logic, services, or preferences.
  */
 data class SpatialPalette(
     val isDark: Boolean,
     val bg: Color,
     val surface: Color,
-    val cardBase: Color,
+    val nestedSurface: Color,
     val text: Color,
     val subText: Color,
     val accent: Color,
+    val accentFill: Color,
     val secondaryGlow: Color,
     val good: Color = Color(0xFF34D399),
     val bad: Color = Color(0xFFF87171)
 )
 
-/**
- * Default Spatial palette aligned with Padhai-mode's Ds & Wallpapers.
- * Pass `isDark = false` if a light wallpaper/theme is added later.
- */
 @Composable
 fun rememberSpatialPalette(
     isDark: Boolean = true,
-    bg: Color = if (isDark) Color(0xFF05060B) else Color(0xFFF4F6FB),
+    bg: Color = if (isDark) Color(0xFF05040A) else Color(0xFFF4F6FB),
     text: Color = if (isDark) Ds.Ink else Color(0xFF11131A),
     subText: Color = if (isDark) Ds.Muted else Color(0xFF5A6072),
     accent: Color = Ds.Primary
@@ -68,25 +67,26 @@ fun rememberSpatialPalette(
     val isGreen = greenOn
     val isMonochrome = isMonochromeColor(accent)
     val glowPrimary = when {
-        isGreen -> Color(0xFF14B8A6) // Emerald/teal when green wallpaper active
-        isMonochrome -> Color(0xFF14B8A6) // Fallback teal for OLED glow on monochrome themes
-        else -> accent
+        isGreen -> Color(0xFF10B981)
+        isMonochrome -> Color(0xFF14B8A6) // Teal fallback on monochrome themes
+        else -> accent // #8B5CF6 violet/purple Silk accent
     }
     val glowSecondary = when {
-        isGreen -> Color(0xFF10B981)
-        isMonochrome -> Color(0xFF8B5CF6) // Fallback lavender for OLED glow on monochrome themes
-        else -> Color(0xFF8B5CF6)
+        isGreen -> Color(0xFF14B8A6)
+        isMonochrome -> Color(0xFF8B5CF6) // Lavender fallback on monochrome themes
+        else -> Ds.Fill // #A78BFA soft lavender glow
     }
 
     return remember(isDark, bg, text, subText, accent, isGreen) {
         SpatialPalette(
             isDark = isDark,
             bg = bg,
-            surface = if (isDark) Color(0xFF0C0D16) else Color(0xFFFFFFFF),
-            cardBase = if (isDark) Color(0xFF131320) else Color(0xFFFFFFFF),
+            surface = if (isDark) Color(0xCC110D1D) else Color(0xF0FFFFFF),
+            nestedSurface = if (isDark) Color(0xB8181329) else Color(0xE8F3F5FC),
             text = text,
             subText = subText,
             accent = glowPrimary,
+            accentFill = if (isGreen) Color(0xFF34D399) else Ds.Fill,
             secondaryGlow = glowSecondary
         )
     }
@@ -105,28 +105,38 @@ fun isMonochromeColor(color: Color): Boolean {
 }
 
 /**
- * Light/Dark-safe glass gradient fill.
- * NEVER blends `theme.text` and `theme.field` directly — prevents silver/grey banding on cards.
+ * Light/Dark-safe spatial glass gradient fill.
+ * NEVER blends `theme.text` and `theme.field` — prevents silver/grey banding on cards.
  */
-fun spatialGlassFill(palette: SpatialPalette, elevated: Boolean = false): Brush {
+fun spatialGlassFill(palette: SpatialPalette, nested: Boolean = false): Brush {
     return if (palette.isDark) {
-        val top = if (elevated) Color(0xE01A1B2E) else Color(0xD6131422)
-        val mid = if (elevated) Color(0xD4141524) else Color(0xCC0F101C)
-        val bottom = if (elevated) Color(0xCE10111D) else Color(0xC60B0C16)
-        Brush.verticalGradient(listOf(top, mid, bottom))
+        if (nested) {
+            Brush.verticalGradient(
+                listOf(Color(0xC21A1530), Color(0xB6141025), Color(0xB0110D1F))
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(Color(0xD8151026), Color(0xCE100C1E), Color(0xC80D0A18))
+            )
+        }
     } else {
-        val top = if (elevated) Color(0xF5FFFFFF) else Color(0xEBFFFFFF)
-        val mid = if (elevated) Color(0xEAF9FAFE) else Color(0xE0F5F7FC)
-        val bottom = if (elevated) Color(0xE4F1F4FB) else Color(0xDAEEF1F8)
-        Brush.verticalGradient(listOf(top, mid, bottom))
+        if (nested) {
+            Brush.verticalGradient(
+                listOf(Color(0xF0F8F9FE), Color(0xE6F2F4FC))
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(Color(0xF5FFFFFF), Color(0xEAF5F7FD))
+            )
+        }
     }
 }
 
-/** Crisp specular edge border tuned separately for dark OLED and light surfaces. */
+/** Subtle purple-tinted specular glass rim tuned separately for dark OLED and light surfaces. */
 fun spatialGlassBorder(palette: SpatialPalette, highlight: Boolean = false): Brush {
     return if (palette.isDark) {
-        val top = if (highlight) palette.accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f)
-        val bottom = if (highlight) palette.secondaryGlow.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.04f)
+        val top = if (highlight) palette.accentFill.copy(alpha = 0.55f) else palette.accent.copy(alpha = 0.28f)
+        val bottom = if (highlight) palette.accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f)
         Brush.verticalGradient(listOf(top, bottom))
     } else {
         val top = if (highlight) palette.accent.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.08f)
@@ -135,25 +145,21 @@ fun spatialGlassBorder(palette: SpatialPalette, highlight: Boolean = false): Bru
     }
 }
 
-/**
- * Spatial glass card modifier using light/dark-aware fill and edge highlight.
- */
 fun Modifier.spatialCard(
     palette: SpatialPalette,
-    radius: Dp = 22.dp,
-    elevated: Boolean = false,
+    radius: Dp = 24.dp,
+    nested: Boolean = false,
     highlight: Boolean = false
 ): Modifier {
     val shape = RoundedCornerShape(radius)
     return this
         .clip(shape)
-        .background(spatialGlassFill(palette, elevated = elevated))
+        .background(spatialGlassFill(palette, nested = nested))
         .border(1.dp, spatialGlassBorder(palette, highlight = highlight), shape)
 }
 
 /**
- * OLED backdrop with guaranteed Teal + Lavender radial ambient glow
- * even when the active theme accent is monochrome (grey/white/black).
+ * OLED backdrop with purple Silk ambient waves (or Teal + Lavender fallback on monochrome accents).
  */
 @Composable
 fun SpatialBackdrop(
@@ -161,9 +167,8 @@ fun SpatialBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val useOledTealLavender = palette.isDark
-    val tealGlow = if (isMonochromeColor(palette.accent)) Color(0xFF14B8A6) else palette.accent
-    val lavenderGlow = palette.secondaryGlow
+    val glowA = if (isMonochromeColor(palette.accent)) Color(0xFF14B8A6) else palette.accent
+    val glowB = palette.secondaryGlow
 
     Box(
         modifier = modifier
@@ -174,46 +179,32 @@ fun SpatialBackdrop(
             val w = size.width
             val h = size.height
 
-            // Top-left ambient glow (Teal on OLED / monochrome)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        tealGlow.copy(alpha = if (useOledTealLavender) 0.22f else 0.14f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.14f, h * 0.10f),
+                    colors = listOf(glowA.copy(alpha = 0.26f), Color.Transparent),
+                    center = Offset(w * 0.20f, h * 0.08f),
                     radius = w * 0.85f
                 ),
                 radius = w * 0.85f,
-                center = Offset(w * 0.14f, h * 0.10f)
+                center = Offset(w * 0.20f, h * 0.08f)
             )
-
-            // Mid-right ambient glow (Lavender on OLED / monochrome)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        lavenderGlow.copy(alpha = if (useOledTealLavender) 0.20f else 0.12f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.90f, h * 0.42f),
-                    radius = w * 0.80f
-                ),
-                radius = w * 0.80f,
-                center = Offset(w * 0.90f, h * 0.42f)
-            )
-
-            // Bottom subtle depth lift
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        tealGlow.copy(alpha = if (useOledTealLavender) 0.10f else 0.06f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.50f, h * 0.95f),
+                    colors = listOf(glowB.copy(alpha = 0.18f), Color.Transparent),
+                    center = Offset(w * 0.85f, h * 0.24f),
                     radius = w * 0.72f
                 ),
                 radius = w * 0.72f,
-                center = Offset(w * 0.50f, h * 0.95f)
+                center = Offset(w * 0.85f, h * 0.24f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(glowA.copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(w * 0.12f, h * 0.56f),
+                    radius = w * 0.70f
+                ),
+                radius = w * 0.70f,
+                center = Offset(w * 0.12f, h * 0.56f)
             )
         }
         content()
@@ -221,13 +212,12 @@ fun SpatialBackdrop(
 }
 
 /**
- * Sticky Settings header with solid-fade backing covering BOTH the status bar area
- * and behind the pill, so scrolling cards never bleed behind header text.
+ * Clean centered header (`←   Blocking & Rules`) matching the real app screenshot,
+ * with solid-fade backing covering the status bar area so cards never bleed behind text.
  */
 @Composable
-fun SpatialStickyHeader(
+fun SpatialTopBar(
     title: String,
-    subtitle: String,
     palette: SpatialPalette,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -235,8 +225,7 @@ fun SpatialStickyHeader(
     val fadeBacking = Brush.verticalGradient(
         colorStops = arrayOf(
             0.00f to palette.bg.copy(alpha = 0.99f),
-            0.70f to palette.bg.copy(alpha = 0.95f),
-            0.88f to palette.bg.copy(alpha = 0.72f),
+            0.70f to palette.bg.copy(alpha = 0.94f),
             1.00f to Color.Transparent
         )
     )
@@ -246,51 +235,72 @@ fun SpatialStickyHeader(
             .fillMaxWidth()
             .background(fadeBacking)
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 20.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .padding(bottom = 8.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .spatialCard(palette, radius = 26.dp, elevated = true)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(40.dp)
+                .align(Alignment.CenterStart)
+                .clip(CircleShape)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (palette.isDark) Color.White.copy(alpha = 0.08f)
-                        else Color.Black.copy(alpha = 0.06f)
-                    )
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                GlyphBack(tint = palette.text, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = palette.text,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-                Text(
-                    text = subtitle,
-                    color = palette.subText,
-                    fontSize = 12.sp,
-                    maxLines = 1
-                )
-            }
+            GlyphBack(tint = palette.text, modifier = Modifier.size(20.dp))
         }
+        Text(
+            text = title,
+            color = palette.text,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 52.dp)
+        )
     }
 }
 
 /**
- * Clean BarButton with genuinely distinct active vs inactive tint values.
- * Fixes the redundant `if (active) theme.text else theme.text` bug.
+ * Clean Spatial pill switch matching the real app's thick purple pill toggle look.
+ */
+@Composable
+fun SpatialPillSwitch(
+    checked: Boolean,
+    palette: SpatialPalette,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val trackBg = when {
+        checked && enabled -> palette.accentFill
+        checked && !enabled -> palette.accentFill.copy(alpha = 0.45f)
+        else -> Color(0xFF282438)
+    }
+    val thumbColor = if (checked) Color(0xFF141024) else Color(0xFFABA6BE)
+    val trackBorder = if (checked) Color.Transparent else Color.White.copy(alpha = 0.14f)
+
+    Box(
+        modifier = Modifier
+            .width(54.dp)
+            .height(30.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(trackBg)
+            .border(1.dp, trackBorder, RoundedCornerShape(99.dp))
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(horizontal = 4.dp),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .size(if (checked) 22.dp else 16.dp)
+                .clip(CircleShape)
+                .background(thumbColor)
+        )
+    }
+}
+
+/**
+ * Clean BarButton with genuinely distinct active vs inactive tints.
  */
 @Composable
 fun BarButton(
@@ -301,49 +311,48 @@ fun BarButton(
     modifier: Modifier = Modifier,
     leading: (@Composable (Color) -> Unit)? = null
 ) {
-    val activeTint = if (palette.isDark) Color(0xFF0A0F14) else Color.White
-    val inactiveTint = palette.text
+    val activeTint = Color(0xFF0A0F14)
+    val inactiveTint = palette.subText
     val tint = if (active) activeTint else inactiveTint
-    val bgColor = if (active) palette.accent else Color.Transparent
-    val shape = RoundedCornerShape(22.dp)
+    val bgColor = if (active) palette.accentFill else Color.Transparent
 
-    Row(
+    Column(
         modifier = modifier
-            .height(46.dp)
-            .clip(shape)
+            .height(52.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(bgColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+            .padding(horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         if (leading != null) {
             leading(tint)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.height(2.dp))
         }
         Text(
             text = label,
             color = tint,
-            fontSize = 14.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
         )
     }
 }
 
 /**
- * High-opacity bottom bar (`Close | Focus`) with solid scrim backing covering the
- * navigation bar area so scrolled cards and icons never collide with button text.
+ * High-opacity 5-tab floating bottom bar (`Focus | Rules | Timers | Stats | Setup`)
+ * matching the real app screenshot with solid dark fade scrim backing.
  */
 @Composable
-fun SpatialBottomBar(
+fun SpatialFiveTabBar(
+    selectedTab: Int,
     palette: SpatialPalette,
-    focusActive: Boolean,
-    onClose: () -> Unit,
-    onFocus: () -> Unit,
+    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrim = Brush.verticalGradient(
@@ -353,53 +362,46 @@ fun SpatialBottomBar(
             1.00f to palette.bg.copy(alpha = 0.99f)
         )
     )
-    val barFill = if (palette.isDark) Color(0xF711121D) else Color(0xFAFFFFFF)
-    val barShape = RoundedCornerShape(30.dp)
+    val barFill = if (palette.isDark) Color(0xF6130F21) else Color(0xFAFFFFFF)
+    val barShape = RoundedCornerShape(32.dp)
+    val tabs = listOf("Focus", "Rules", "Timers", "Stats", "Setup")
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .background(scrim)
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(barShape)
                 .background(barFill)
-                .border(1.dp, spatialGlassBorder(palette, highlight = focusActive), barShape)
-                .padding(6.dp),
+                .border(1.dp, spatialGlassBorder(palette, highlight = false), barShape)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BarButton(
-                label = "Close",
-                active = false,
-                palette = palette,
-                onClick = onClose,
-                modifier = Modifier.weight(1f),
-                leading = { tint -> GlyphClose(tint = tint, modifier = Modifier.size(16.dp)) }
-            )
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(22.dp)
-                    .background(
-                        if (palette.isDark) Color.White.copy(alpha = 0.14f)
-                        else Color.Black.copy(alpha = 0.12f)
-                    )
-            )
-            BarButton(
-                label = "Focus",
-                active = focusActive,
-                palette = palette,
-                onClick = onFocus,
-                modifier = Modifier.weight(1f),
-                leading = { tint -> GlyphFocus(tint = tint, modifier = Modifier.size(16.dp)) }
-            )
+            tabs.forEachIndexed { index, label ->
+                BarButton(
+                    label = label,
+                    active = index == selectedTab,
+                    palette = palette,
+                    onClick = { onSelect(index) },
+                    modifier = Modifier.weight(1f),
+                    leading = { tint ->
+                        when (index) {
+                            0 -> GlyphFocus(tint, Modifier.size(18.dp))
+                            1 -> GlyphSliders(tint, Modifier.size(18.dp))
+                            2 -> GlyphClock(tint, Modifier.size(18.dp))
+                            3 -> GlyphBars(tint, Modifier.size(18.dp))
+                            else -> GlyphGear(tint, Modifier.size(18.dp))
+                        }
+                    }
+                )
+            }
         }
     }
 }
 
-/** Convenience helper so callers can check surface brightness reliably. */
 fun Color.isDarkSurface(): Boolean = this.luminance() < 0.45f
