@@ -45,6 +45,7 @@ fun SettingsFolders(pomodoro: Int, tab: Int, openPomo: () -> Unit = {}, slot: @C
         slot()
         FeatureRow("Block newly installed apps", "Apps installed after the session starts won't open, even in breaks.",
             { Prefs.blockNewInstalls(ctx) }, { Prefs.setBlockNewInstalls(ctx, it) })
+        AdultRow()
         UninstallRow()
         WebsiteRow()
         FeatureRow("Block YouTube Shorts", "Best-effort: pressing Back when the Shorts screen opens in YouTube. May stop working after app updates.",
@@ -237,7 +238,7 @@ private fun WebsiteRow() {
             if (allowOnly) {
                 Text(
                     if (count == 0) "The list is empty, so every website will be blocked."
-                    else "Only these sites open in Chrome. The phone's own Browser hides the site address, so some other sites may still open there.",
+                    else "Only these sites open. Browser traffic goes through the Nexo filter (needs VPN permission). Use Chrome.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
@@ -314,12 +315,12 @@ private fun VpnRow() {
             }
         })
     }
-    var browserOnly by remember { mutableStateOf(Prefs.feature(ctx, "web_vpn_browser", false)) }
+    var browserOnly by remember { mutableStateOf(Prefs.feature(ctx, "web_vpn_browser", true)) }
     Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("VPN only while a browser is open", fontWeight = FontWeight.Medium)
             Text(
-                if (on) "In a session the VPN starts when you open Chrome or any browser, and turns off a few seconds after you leave it."
+                if (on) "In a session the VPN starts when you open Chrome or any browser, and turns off as soon as you leave it."
                 else "Turn on Strong block (VPN) first.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
