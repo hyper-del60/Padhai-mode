@@ -1,6 +1,11 @@
 package com.padhai.mode
 
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ProxyInfo
+import android.net.Uri
+import android.os.SystemClock
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
@@ -23,12 +28,24 @@ import java.util.concurrent.Executors
 class DnsBlockService : VpnService() {
     companion object {
         @Volatile var running = false
+        /** true = chalti tunnel "Only listed sites" wali hai. */
+        @Volatile var lockdown = false
+        fun allowListWanted(c: Context): Boolean =
+            Prefs.feature(c, "web", false) && Prefs.feature(c, "web_allow", false)
         const val ACTION_STOP = "com.padhai.mode.VPN_STOP"
         private const val DNS_IP = "10.77.0.1"
         private const val TUN_IP = "10.77.0.2"
     }
 
     @Volatile private var tun: ParcelFileDescriptor? = null
+    @Volatile private var relay: TcpRelay? = null
+
+    private fun blockedForProxy(host: String): Boolean =
+        if (BlockerService.alive) BlockerService.hostBlocked(host) else Prefs.isActive(this)
+
+    private fun httpHandlers(): List<String> = packageManager.queryIntentActivities(
+        Intent(Intent.ACTION_VIEW, Uri.parse("http://example.com")).addCategory(Intent.CATEGORY_BROWSABLE), PackageManager.MATCH_ALL
+    ).map { it.activityInfo.packageName }.filter { it != packageName }
     // Browser ek page par bahut saare naam ek saath poochta hai; kam thread hon to line lag jati hai.
     private val pool = Executors.newFixedThreadPool(16)
 
@@ -38,6 +55,7 @@ class DnsBlockService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (tun != null && lockdown != allowListWanted(this)) stopTunnel()
         if (tun == null) startTunnel()
         return START_STICKY
     }
@@ -45,6 +63,8 @@ class DnsBlockService : VpnService() {
     /** VPN tabhi band hoti hai jab tunnel band ho. */
     private fun stopTunnel() {
         running = false
+        relay?.stop()
+        relay = null
         val t = tun ?: return
         tun = null
         try { t.close() } catch (_: Exception) { }
@@ -54,7 +74,8 @@ class DnsBlockService : VpnService() {
     private fun startTunnel() {
         val b = Builder().setSession("Nexo website block").addAddress(TUN_IP, 32).addDnsServer(DNS_IP).addRoute(DNS_IP, 32).setMtu(1500)
         // Sirf browsers is VPN se guzarte hain; baaki sab apps (allowed ya system) ko ye chhuta bhi nahi.
-        val browsers = installedBrowsers()
+        val lock = allowListWanted(this)
+        val browsers = if (lock) (installedBrowsers() + httpHandlers()).distinct() else installedBrowsers()
         if (browsers.isEmpty()) {
             GuardLog.add("DNS", "vpn", "koi browser nahi mila: VPN shuru nahi kiya")
             stopSelf()
@@ -63,14 +84,23 @@ class DnsBlockService : VpnService() {
         for (p in browsers) try { b.addAllowedApplication(p) } catch (_: Exception) { }
         // Zaroori: VPN me sirf IPv4 likha ho to Android in browsers ka IPv6 internet band kar deta hai,
         // aur Jio jaise IPv6 network par net atakta hai. IPv6 ko seedha jane do.
-        try { b.allowFamily(OsConstants.AF_INET6) } catch (_: Exception) { }
+        if (lock) {
+            // Allow-list: browser ka poora IPv4 VPN se (IPv6 band, to browser IPv4 par aata hai). Proxy ki zaroorat nahi.
+            b.addRoute("0.0.0.0", 0)
+            relay = TcpRelay { blockedForProxy(it) }
+        } else {
+            try { b.allowFamily(OsConstants.AF_INET6) } catch (_: Exception) { }
+        }
         val t = try { b.establish() } catch (e: Exception) { null }
         if (t == null) {
+            relay?.stop()
+            relay = null
             GuardLog.add("DNS", "vpn", "VPN shuru nahi hua (permission ya dusra VPN)")
             stopSelf()
             return
         }
         tun = t
+        lockdown = lock
         running = true
         GuardLog.add("DNS", "vpn", "website block VPN chalu")
         Thread { loop(t) }.start()
@@ -90,7 +120,12 @@ class DnsBlockService : VpnService() {
         val wait = StructPollfd().apply { fd = t.fileDescriptor; events = OsConstants.POLLIN.toShort() }
         val fds = arrayOf(wait)
         val broken = OsConstants.POLLERR or OsConstants.POLLHUP or OsConstants.POLLNVAL
+        var sweptAt = 0L
         while (tun === t) {
+            if (SystemClock.elapsedRealtime() - sweptAt > 1000L) {
+                sweptAt = SystemClock.elapsedRealtime()
+                relay?.dropBlocked()
+            }
             // Packet aane tak ruko; bina iske loop lagataar ghoomta aur battery khata hai.
             val n = try {
                 if (Os.poll(fds, 500) <= 0) continue
@@ -111,6 +146,10 @@ class DnsBlockService : VpnService() {
     private fun handle(pkt: ByteArray, out: FileOutputStream) {
         if (pkt.size < 28 || (pkt[0].toInt() shr 4) != 4) return
         val ihl = (pkt[0].toInt() and 0x0F) * 4
+        if (pkt[9].toInt() == 6) {
+            relay?.onPacket(pkt, out)
+            return
+        }
         if (pkt[9].toInt() != 17 || pkt.size < ihl + 8) return
         val sport = ((pkt[ihl].toInt() and 0xFF) shl 8) or (pkt[ihl + 1].toInt() and 0xFF)
         val dport = ((pkt[ihl + 2].toInt() and 0xFF) shl 8) or (pkt[ihl + 3].toInt() and 0xFF)
@@ -119,6 +158,15 @@ class DnsBlockService : VpnService() {
         val name = qname(dns) ?: return
         val srcIp = pkt.copyOfRange(12, 16)
         val dstIp = pkt.copyOfRange(16, 20)
+        var q = 12
+        while (q + 2 < dns.size && dns[q].toInt() != 0) q += (dns[q].toInt() and 0xFF) + 1
+        val type = if (q + 2 < dns.size) ((dns[q + 1].toInt() and 0xFF) shl 8) or (dns[q + 2].toInt() and 0xFF) else 0
+        // Allow-list me IPv6 (28) aur HTTPS (65, ECH) record khali, taaki site ka naam dikhta rahe.
+        if (lockdown && (type == 28 || type == 65)) {
+            val empty = nxdomain(dns).also { it[3] = 0x80.toByte() }
+            synchronized(out) { out.write(reply(srcIp, dstIp, sport, empty)) }
+            return
+        }
         if (BlockerService.hostBlocked(name)) {
             BlockerService.onDnsBlocked(name, ownerPkg(sport))
             synchronized(out) { out.write(reply(srcIp, dstIp, sport, nxdomain(dns))) }
