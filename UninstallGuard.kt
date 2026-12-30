@@ -1,12 +1,8 @@
 package com.padhai.mode
 
-import android.app.admin.DeviceAdminReceiver
-import android.app.admin.DevicePolicyManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,28 +14,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-/** Phone ka "Device admin": jab tak ye ON hai, Android Nexo ko uninstall hone nahi deta. */
-class NexoAdminReceiver : DeviceAdminReceiver() {
-    override fun onDisableRequested(context: Context, intent: Intent): CharSequence =
-        "If you turn this off, Nexo can be uninstalled."
-}
-
+/** "Stop uninstall" switch. Device admin nahi chahiye: SelfGuard (accessibility) rokta hai. */
 object UninstallGuard {
-    private fun admin(c: Context) = ComponentName(c, NexoAdminReceiver::class.java)
-    private fun manager(c: Context) = c.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-
-    fun isOn(c: Context): Boolean = manager(c).isAdminActive(admin(c))
-
-    /** Android ki "Activate device admin app" wali screen. */
-    fun askIntent(c: Context): Intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-        .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin(c))
-        .putExtra(
-            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-            "Stops Nexo from being uninstalled while this is on. Nexo does not lock or erase your phone."
-        )
-
-    fun turnOff(c: Context) {
-        manager(c).removeActiveAdmin(admin(c))
+    fun isOn(c: Context): Boolean = Prefs.feature(c, "self_guard", false)
+    fun locked(c: Context): Boolean = Prefs.isActive(c) && Prefs.isStrict(c)
+    fun set(c: Context, v: Boolean) {
+        if (v || !locked(c)) Prefs.setFeature(c, "self_guard", v)
     }
 }
 
@@ -47,28 +27,23 @@ object UninstallGuard {
 fun UninstallRow() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(UninstallGuard.isOn(ctx)) }
-    // Phone ki screen se wapas aane par ya OFF karne ke baad asli haalat dikhe.
-    LaunchedEffect(Unit) { while (true) { delay(1000); on = UninstallGuard.isOn(ctx) } }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        on = UninstallGuard.isOn(ctx)
-    }
-    // Strict session me na OFF ho sakta hai, na phone ki Settings wali screen khulti hai.
-    val locked = Prefs.isActive(ctx) && Prefs.isStrict(ctx)
+    var service by remember { mutableStateOf(isServiceEnabled(ctx)) }
+    var locked by remember { mutableStateOf(UninstallGuard.locked(ctx)) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); service = isServiceEnabled(ctx); locked = UninstallGuard.locked(ctx) } }
     Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Stop uninstall", fontWeight = FontWeight.Medium)
             Text(
-                if (locked) "Locked during a strict session."
-                else "Android will not let Nexo be uninstalled while this is on. To uninstall later, turn it off first.",
+                if (on && !service) "Accessibility is off, so this is not protecting yet."
+                else if (locked) "Locked during a strict session."
+                else "Closes Nexo's uninstall, force stop and clear data screens. Turn this off to uninstall.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        NexoSwitch(checked = on, enabled = !locked, onChange = { v ->
-            if (v) launcher.launch(UninstallGuard.askIntent(ctx))
-            else {
-                UninstallGuard.turnOff(ctx)
-                on = false
-            }
+        NexoSwitch(checked = on, enabled = !(locked && on), onChange = { v ->
+            UninstallGuard.set(ctx, v)
+            on = UninstallGuard.isOn(ctx)
+            if (v && !service) try { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) { }
         })
     }
 }

@@ -44,6 +44,27 @@ class BlockerService : AccessibilityService() {
     private var alwaysAllowed: Set<String> = emptySet()
     private var lastRealPkg = ""
     private var wasBreak = false
+    private val selfGuard by lazy { SelfGuard(this) }
+    private var noFilterSince = 0L
+    private var lastGateToast = 0L
+
+    /** "Only listed sites": filter (VPN) chalu na ho to browser bhi nahi. */
+    private fun allowListGate(pkg: String, inBreak: Boolean): Boolean {
+        val need = !inBreak && Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false)
+        val ready = DnsBlockService.running && DnsBlockService.lockdown == DnsBlockService.allowListWanted(this)
+        if (!need || ready) { noFilterSince = 0L; return false }
+        if (!isBrowser(pkg)) return false
+        val now = SystemClock.elapsedRealtime()
+        if (noFilterSince == 0L) noFilterSince = now
+        if (now - noFilterSince < 2000L) return false
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        if (now - lastGateToast > 3000L) {
+            lastGateToast = now
+            GuardLog.add("BLOCK", pkg, "allow-list: VPN chalu nahi")
+            Toast.makeText(this, "Allow VPN: Nexo > Website block > Only listed sites", Toast.LENGTH_LONG).show()
+        }
+        return true
+    }
 
     // Alarm late ho ya phone band kar de, to ye har 15 second me timer check karta hai.
     private val ticker = object : Runnable {
@@ -57,6 +78,7 @@ class BlockerService : AccessibilityService() {
 
     companion object {
         private var instance: BlockerService? = null
+        val alive: Boolean get() = instance != null
         fun isEscape(pkg: String): Boolean = instance?.escapeApps?.contains(pkg) == true
 
         /** 1 minute baad emergency wale app ko Home par bhej do (agar abhi bhi wahi khula hai). */
@@ -150,6 +172,7 @@ class BlockerService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        selfGuard.onEvent(event)
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             // Browser me page badalte hi address turant jaancho, 250ms wale check ka intezaar nahi.
             val p = event.packageName?.toString() ?: return
@@ -249,23 +272,6 @@ class BlockerService : AccessibilityService() {
         "dns.nextdns.io", "doh.dns.sb", "dns.adguard.com", "doh.cleanbrowsing.org"
     )
 
-    // "Sirf ye sites" me page ke zaroori CDN/certificate wale common naam bhi khule rehte hain.
-    private val infraHosts = listOf(
-        "gstatic.com", "googleapis.com", "googleusercontent.com", "ggpht.com", "cloudfront.net", "akamaihd.net",
-        "akamaized.net", "fastly.net", "cloudflare.com", "jsdelivr.net", "unpkg.com", "cdnjs.com", "bootstrapcdn.com",
-        "jquery.com", "fontawesome.com", "typekit.net", "digicert.com", "letsencrypt.org", "sectigo.com", "globalsign.com", "wp.com"
-    )
-
-    private val allowCompanions = mapOf(
-        "wikipedia.org" to listOf("wikimedia.org", "wikidata.org"),
-        "google.com" to listOf("google.co.in", "gstatic.com"),
-        "youtube.com" to listOf("youtu.be", "ytimg.com", "googlevideo.com", "youtube-nocookie.com"),
-        "khanacademy.org" to listOf("kastatic.org", "kasandbox.org"),
-        "github.com" to listOf("githubusercontent.com", "githubassets.com"),
-        "stackoverflow.com" to listOf("sstatic.net", "stackexchange.com"),
-        "chatgpt.com" to listOf("openai.com", "oaistatic.com", "oaiusercontent.com")
-    )
-
     private fun hostBlockedNow(host: String): Boolean {
         if (!Prefs.isActive(this)) return false
         if (inList(host, dohHosts)) return true
@@ -274,13 +280,7 @@ class BlockerService : AccessibilityService() {
         val allowOnly = webOn && Prefs.feature(this, "web_allow", false)
         if (adultOn && isAdult(host)) return true
         if (!webOn || Prefs.breakLeftMs(this) > 0L) return false
-        if (allowOnly) {
-            // "Sirf ye sites": listed site, uske companion/CDN aur common infra ke alawa sab band. Khali list = kuch band nahi.
-            val allowed = webSites(true)
-            if (allowed.isEmpty()) return false
-            val extra = allowed.flatMap { allowCompanions[it] ?: emptyList() }
-            return !(inList(host, allowed) || inList(host, extra) || inList(host, infraHosts))
-        }
+        if (allowOnly) return !AllowList.network(host, webSites(true))
         val sites = webSites(false) + (if (Prefs.feature(this, "web_social", false)) distractingSites else emptyList()) + proxySites
         return inList(host, sites)
     }
@@ -322,7 +322,8 @@ class BlockerService : AccessibilityService() {
         var want = (Prefs.feature(this, "web_vpn", false) || (Prefs.feature(this, "web", false) && Prefs.feature(this, "web_allow", false))) &&
             Prefs.isActive(this) &&
             (Prefs.feature(this, "web", false) || Prefs.feature(this, "web_adult", true))
-        if (want && Prefs.feature(this, "web_vpn_browser", false)) {
+        val lock = DnsBlockService.allowListWanted(this)
+        if (want && !lock && Prefs.feature(this, "web_vpn_browser", false)) {
             if (now - lastBrowserScanAt >= 100L) {
                 lastBrowserScanAt = now
                 if (browserOnScreen()) browserSeenAt = now
@@ -330,7 +331,8 @@ class BlockerService : AccessibilityService() {
             // Notification shade jaise pal bhar ke badlav par VPN baar baar band-chalu na ho, isliye 4 sec rukte hain.
             want = browserSeenAt != 0L && now - browserSeenAt < 4000L
         }
-        if (want == DnsBlockService.running) return
+        if (!want) noFilterSince = 0L
+        if (want == DnsBlockService.running && (!want || DnsBlockService.lockdown == lock)) return
         try {
             if (want) {
                 if (now - lastVpnStartAt < 3000L) return
@@ -781,7 +783,7 @@ class BlockerService : AccessibilityService() {
         }
         // Break me sirf adult sites band; baaki sites khul sakti hain.
         val host: String = if (found != null) {
-            val normalBad = !inBreak && (if (allowOnly) !inList(found, userSites) else inList(found, blockSites))
+            val normalBad = !inBreak && (if (allowOnly) !AllowList.page(found, userSites) else inList(found, blockSites))
             if (!normalBad && !(adultOn && isAdult(found))) {
                 if (now - lastWebDebugAt > 10_000L) {
                     lastWebDebugAt = now
@@ -1107,6 +1109,7 @@ class BlockerService : AccessibilityService() {
         } else {
             GuardLog.add("ALLOW", fg, why)
             val inBreak = Prefs.breakLeftMs(this) > 0L
+            if (allowListGate(fg, inBreak)) return
             if (!inBreak) checkShortVideo(fg)
             if (!checkScreen(fg)) checkWebsite(fg, inBreak)
         }
