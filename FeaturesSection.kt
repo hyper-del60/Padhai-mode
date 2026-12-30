@@ -53,8 +53,12 @@ fun SettingsFolders(pomodoro: Int, tab: Int, openPomo: () -> Unit = {}, slot: @C
             { Prefs.feature(ctx, "reels", false) }, { Prefs.setFeature(ctx, "reels", it) })
     }
     if (Design.isNew) Box(Modifier.clickable(onClick = openPomo)) {
-        FolderCard("Pomodoro", (if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) + "  ›") {
-            Text("Alerts, long break and custom times", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(Ic.Clock)
+                Text("Alerts, long break and custom times", Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                NIcon(Ic.Next, 18.dp, Ds.Muted)
+            }
         }
     } else FolderCard("Pomodoro", if (pomodoro == 0) "Off" else pomoLabel(pomodoro)) {
         FeatureRow("Alert when focus / break changes", "A notification with sound and vibration at every Pomodoro change.",
@@ -91,7 +95,6 @@ fun SettingsFolders(pomodoro: Int, tab: Int, openPomo: () -> Unit = {}, slot: @C
         FeatureRow("Most tried apps", "Counts which blocked apps you tried to open.",
             { Prefs.feature(ctx, "tempt", true) }, { Prefs.setFeature(ctx, "tempt", it) })
         GoalRow()
-        if (Design.isNew) FeatureRow("New design", "Turn off to go back to the old look.", { Design.isNew }, { Design.set(ctx, it) })
     }
     if (Design.isNew) extra()
     }
@@ -103,6 +106,10 @@ private fun GoalRow() {
     var g by remember { mutableStateOf(Prefs.goalMinutes(ctx)) }
     val steps = listOf(0, 60, 120, 180, 240, 300)
     Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
+        if (Design.isNew) {
+            IconBadge(Ic.Target)
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Daily goal", fontWeight = FontWeight.Medium)
             Text("Tap to change. Sets the daily progress bar.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -114,13 +121,25 @@ private fun GoalRow() {
     }
 }
 
+/** Har feature ka apna matlab wala icon. */
+private fun featureIcon(title: String): Ic = when (title) {
+    "Block newly installed apps" -> Ic.Grid
+    "Block YouTube Shorts" -> Ic.Video
+    "Block Instagram Reels" -> Ic.Camera
+    "Clock-change warning" -> Ic.Clock
+    "Quick presets" -> Ic.Bolt
+    "Show 7-day history" -> Ic.Bars
+    "New design" -> Ic.Palette
+    else -> Ic.Shield
+}
+
 @Composable
 fun FeatureRow(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit, icon: Boolean = true) {
     var on by remember { mutableStateOf(get()) }
     Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         if (Design.isNew && icon) {
-            IconTile("◎")
-            Spacer(Modifier.width(10.dp))
+            IconBadge(featureIcon(title))
+            Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, fontWeight = FontWeight.Medium)
@@ -181,8 +200,8 @@ private fun DndRow() {
     val granted = ctx.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
     Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
         if (Design.isNew) {
-            IconTile("◎")
-            Spacer(Modifier.width(10.dp))
+            IconBadge(Ic.BellOff)
+            Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Mute notifications in focus", fontWeight = FontWeight.Medium)
@@ -209,6 +228,10 @@ private fun WebsiteRow() {
     ) { }
     Column(Modifier.fillMaxWidth().nexoTile(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (Design.isNew) {
+                IconBadge(Ic.Globe)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Website block", fontWeight = FontWeight.Medium)
                 Text(
@@ -297,7 +320,8 @@ private fun VpnRow() {
             Prefs.setFeature(ctx, "web_vpn", false)
         }
     }
-    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
+    val inner = if (Design.isNew) Modifier.fillMaxWidth().padding(vertical = 8.dp) else Modifier.fillMaxWidth().nexoTile()
+    Row(inner, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Strong block (VPN)", fontWeight = FontWeight.Medium)
             Text(
@@ -315,7 +339,7 @@ private fun VpnRow() {
         })
     }
     var browserOnly by remember { mutableStateOf(Prefs.feature(ctx, "web_vpn_browser", false)) }
-    Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
+    Row(inner, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("VPN only while a browser is open", fontWeight = FontWeight.Medium)
             Text(

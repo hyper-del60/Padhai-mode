@@ -31,6 +31,10 @@ fun UninstallRow() {
     var locked by remember { mutableStateOf(UninstallGuard.locked(ctx)) }
     LaunchedEffect(Unit) { while (true) { delay(1000); service = isServiceEnabled(ctx); locked = UninstallGuard.locked(ctx) } }
     Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
+        if (Design.isNew) {
+            IconBadge(Ic.Lock)
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Stop uninstall", fontWeight = FontWeight.Medium)
             Text(

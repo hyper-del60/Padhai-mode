@@ -38,8 +38,8 @@ fun HistoryCard() {
     val best = days.maxByOrNull { it.second }
     NexoCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Last 7 days", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth().nexoTile(10.dp).height(140.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+            Text("Last 7 days", fontSize = themed(16, 18).sp, fontWeight = FontWeight.SemiBold)
+            Row((if (Design.isNew) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().nexoTile(10.dp)).height(140.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                 days.forEach { (label, ms, d) ->
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                         Text(if (ms == 0L) "" else fmtMin(ms), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -70,7 +70,7 @@ fun TemptationCard() {
     NexoCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Most tried apps", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Most tried apps", fontSize = themed(16, 18).sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (top.isNotEmpty()) TextButton(onClick = { Prefs.clearTempt(ctx); top = emptyList() }) { Text("Clear") }
             }
             if (top.isEmpty()) {
@@ -81,11 +81,16 @@ fun TemptationCard() {
                     ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
                 } catch (e: Exception) { pkg }
                 Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
+                    if (Design.isNew) {
+                        AppIcon(pkg, 32.dp)
+                        Spacer(Modifier.width(12.dp))
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(if (pkg == "com.coloros.smartsidebar") "Smart Sidebar" else name)
-                        Text(pkg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // Package ka naam (com.xyz) user ke kaam ka nahi.
+                        if (!Design.isNew) Text(pkg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text("\u00d7$n", color = MaterialTheme.colorScheme.primary)
+                    Text(if (!Design.isNew) "\u00d7$n" else if (n == 1) "1 try" else "$n tries", color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
