@@ -139,7 +139,7 @@ fun NewHomeScreen(
                     NChip(if (pomodoro == 0) "Off" else "On", pomodoro != 0) { onPomodoro(if (pomodoro == 0) 6 else 0) }
                 }
                 tab == 3 -> NewHeader("Stats", { tab = 0 })
-                tab == 4 -> NewHeader(TabTitles[3], { tab = 0 })
+                tab == 4 -> NewHeader("Setup", { tab = 0 })
                 else -> NewHeader(TabTitles[tab], { tab = 0 })
             }
             key(tab) {
@@ -161,13 +161,6 @@ fun NewHomeScreen(
             )
             if (!serviceOn) SetupCard()
             if (showOpts) {
-            StatsCard(
-                todayMs = todayMs,
-                monthMs = monthMs,
-                streak = streak,
-                goalFraction = Prefs.goalMinutes(ctx).let { g -> if (g > 0) todayMs.toFloat() / (g * 60_000L).toFloat() else 0f }
-            )
-
             Column(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Session length", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ds.Ink)
@@ -236,21 +229,18 @@ fun NewHomeScreen(
                         2 -> {
                             SettingsFolders(pomodoro, 2)
                         }
-                        3 -> StatsScreen()
-                        else -> {
-                            FolderCard("Appearance") {
-                                Text("Theme", fontSize = 13.sp, color = Ds.Muted)
-                                WallpaperChips()
-                                FeatureRow("New design", "Turn off to go back to the old look.", { Design.isNew }, { Design.set(ctx, it) })
-                            }
+                        3 -> {
+                            StatsScreen()
                             ProgressCards()
-                            SettingsFolders(pomodoro, 3) {
+                            SettingsFolders(pomodoro, 3)
+                        }
+                        else -> {
                             FolderCard("Setup & tools", if (serviceOn && batteryOk) "All good" else "Needs attention") {
                                 SetupCheck()
                                 BackgroundRow(batteryOk)
                                 GuardLogButton()
                             }
-                            }
+                            ToolsCard(refresh)
                         }
                     }
                 }
