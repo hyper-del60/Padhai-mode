@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.*
 private val Lilac get() = themed(tc(0xFFA78BFA), tc(0xFFB4A5FF))
 private val Violet get() = themed(tc(0xFF8B5CF6), tc(0xFF9F8CFF))
 private val Night get() = tc(0xFF06060C)
-private val Dim get() = tc(0xFF9A98B3)
+private val Dim get() = themed(tc(0xFFB4B1C8), tc(0xFF9A98B3))
 private val Edge get() = themed(tc(0x408B5CF6), Color(0x22FFFFFF))
 
 val TabTitles = listOf("Nexo", "Blocking & Rules", "Auto Timers", "Progress & Setup")
@@ -29,7 +29,25 @@ private fun wallStore(c: android.content.Context) = c.getSharedPreferences("padh
 val greenOn: Boolean get() = Wall.value == 3
 
 /** Theme ke rang yahin se guzarte hain: Green chuna ho to jamuni-neele rang hare ban jate hain. */
-fun tc(argb: Long): Color = Color(if (greenOn) toGreen(argb) else argb)
+fun tc(argb: Long): Color {
+    val t = themeId
+    if (t == 0) return Color(if (greenOn) toGreen(argb) else argb)
+    // Theme: sirf jamuni-neele rang badalte hain; laal, hara, peela waise hi.
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(argb.toInt(), hsv)
+    if (hsv[0] in 180f..320f) {
+        hsv[0] = floatArrayOf(0f, 188f, 18f, 152f)[t]
+        hsv[1] *= floatArrayOf(1f, 0.6f, 0.95f, 0.8f)[t]
+    }
+    return Color(android.graphics.Color.HSVToColor((argb shr 24).toInt() and 0xFF, hsv))
+}
+
+var themeId by mutableStateOf(0)
+val themeNames = listOf("Violet", "Mist", "Sunrise", "Mint")
+fun pickTheme(c: android.content.Context, i: Int) {
+    wallStore(c).edit().putInt("theme", i).apply()
+    themeId = i
+}
 
 /** Jamuni/neela -> hara. Laal, peele, hare, safed aur kaale rang waise hi rehte hain. */
 fun toGreen(argb: Long): Long {
@@ -71,12 +89,17 @@ private fun GreenBackground() {
 @Composable
 fun NexoBackground(content: @Composable () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Design.isNew) { Wall.value = wallStore(ctx).getInt(themed("wall2", "wall"), 0) }
+    LaunchedEffect(Design.isNew) { Wall.value = wallStore(ctx).getInt(themed("wall2", "wall"), 0); themeId = wallStore(ctx).getInt("theme", 0).coerceIn(0, 3) }
     Box(Modifier.fillMaxSize().background(Night)) {
-        if (greenOn) GreenBackground()
+        if (!Design.isNew && Wall.value == 0 && !greenOn && themeId == 0) BentoBackground()
+        else if (themeId != 0) {
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tc(0xFF221C4A), tc(0xFF0B0A14)))))
+            SpatialGlow()
+        } else if (greenOn) GreenBackground()
         else if (Design.isNew) {
             Wallpaper(Wall.value)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = floatArrayOf(0.45f, 0.7f, 0.5f, 0.7f, 0f)[wallScreen.coerceIn(0, 4)])))
+            SpatialGlow()
         } else Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -109,6 +132,14 @@ fun NexoBackground(content: @Composable () -> Unit) {
 @Composable
 fun WallpaperChips() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    if (Design.isNew) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Silk", "Aurora", "Grid", "Green").forEachIndexed { i, name ->
+                NChip(name, Wall.value == i, Modifier.weight(1f)) { Wall.value = i; wallStore(ctx).edit().putInt("wall2", i).apply() }
+            }
+        }
+        return
+    }
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Silk", "Aurora", "Grid", "Green").forEachIndexed { i, name ->
             Text(name, Modifier.clip(CircleShape).background(if (Wall.value == i) themed(Violet, Lilac.copy(alpha = 0.25f)) else themed(tc(0xFF1A1630), Color(0x14FFFFFF)))
@@ -131,7 +162,6 @@ fun NexoHeader(title: String, sub: String, action: @Composable () -> Unit) {
             }
             if (title != TabTitles[2]) {
                 Text(sub, fontSize = 13.sp, color = Dim, modifier = Modifier.padding(top = 4.dp))
-                WallpaperChips()
             }
         }
         action()
@@ -163,7 +193,8 @@ fun NexoTabBar(selected: Int, inset: Boolean = true, onSelect: (Int) -> Unit) {
     val shape = RoundedCornerShape(30.dp)
     Row((if (inset) Modifier.navigationBarsPadding() else Modifier).padding(16.dp, 8.dp, 16.dp, 12.dp).fillMaxWidth().clip(shape)
         .background(themed(tc(0xE6100C1F), tc(0xEE161522))).border(1.dp, Edge, shape).padding(6.dp)) {
-        listOf("Focus", "Rules", "Timers", "Stats").forEachIndexed { i, name ->
+        // Naye design me paanchva tab Setup (Progress & Setup), sabse aakhri.
+        themed(listOf("Focus", "Rules", "Timers", "Stats", "Setup"), listOf("Focus", "Rules", "Timers", "Stats")).forEachIndexed { i, name ->
             val on = i == selected
             val tint = if (on) themed(Color.White, Lilac) else Dim
             Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(if (on) themed(tc(0xFF32205F), Lilac.copy(alpha = 0.2f)) else Color.Transparent)
@@ -179,18 +210,29 @@ fun NexoTabBar(selected: Int, inset: Boolean = true, onSelect: (Int) -> Unit) {
                         1 -> { drawCircle(tint, 3f * u, Offset(5 * u, 5 * u), style = st); drawCircle(tint, 3f * u, Offset(5 * u, 15 * u), style = st); line(11f, 5f, 18f, 5f); line(11f, 15f, 18f, 15f) }
                         // Ghadi: chune hue tab par bhari hui
                         2 -> {
-                            val hand = if (on) tc(0xFF221D33) else tint
-                            if (on) drawCircle(tint, 9f * u) else drawCircle(tint, 8f * u, style = st)
+                            val hand = if (on && !Design.isNew) tc(0xFF221D33) else tint
+                            if (on && !Design.isNew) drawCircle(tint, 9f * u) else drawCircle(tint, 8f * u, style = st)
                             drawLine(hand, Offset(10 * u, 5 * u), Offset(10 * u, 10 * u), 1.7f * u, StrokeCap.Round)
                             drawLine(hand, Offset(10 * u, 10 * u), Offset(6.5f * u, 10 * u), 1.7f * u, StrokeCap.Round)
                         }
                         // Bar chart
-                        else -> listOf(1.5f to 9f, 8f to 3f, 14.5f to 6f).forEach { (x, y) ->
-                            drawRoundRect(tint, Offset(x * u, y * u), Size(4 * u, (18f - y) * u), CornerRadius(u), style = if (on && Design.isNew) androidx.compose.ui.graphics.drawscope.Fill else st)
+                        3 -> listOf(1.5f to 9f, 8f to 3f, 14.5f to 6f).forEach { (x, y) ->
+                            drawRoundRect(tint, Offset(x * u, y * u), Size(4 * u, (18f - y) * u), CornerRadius(u), style = st)
+                        }
+                        // Gear (Setup)
+                        else -> {
+                            drawCircle(tint, 5.5f * u, style = st)
+                            drawCircle(tint, 1.8f * u, style = st)
+                            for (k in 0 until 8) {
+                                val a = Math.toRadians(k * 45.0)
+                                val x = Math.cos(a).toFloat()
+                                val y = Math.sin(a).toFloat()
+                                line(10f + x * 6f, 10f + y * 6f, 10f + x * 8.5f, 10f + y * 8.5f)
+                            }
                         }
                     }
                 }
-                Text(name, fontSize = 12.sp, color = tint)
+                Text(name, fontSize = 12.sp, color = tint, maxLines = 1)
             }
         }
     }
@@ -213,14 +255,12 @@ private fun NexoLogo() {
 }
 
 /** Box ke border ki chamak: upar lilac, beech me halki, neeche violet. */
-val NexoEdge get() = Brush.linearGradient(themed(listOf(tc(0x998B5CF6), tc(0x338B5CF6), tc(0x668B5CF6)), listOf(tc(0xCCC9BCFF), Color(0x26FFFFFF), tc(0x999F8CFF))))
+val NexoEdge get() = Brush.linearGradient(themed(listOf(tc(0x4D8B5CF6), tc(0x4D8B5CF6)), listOf(tc(0xCCC9BCFF), Color(0x26FFFFFF), tc(0x999F8CFF))))
 
 /** Box ke andar har cheez ka apna chhota box. */
 fun Modifier.nexoTile(pad: Dp = 12.dp): Modifier {
-    val shape = RoundedCornerShape(18.dp)
-    return clip(shape).background(themed(tc(0x99191330), Color(0x14FFFFFF)))
-        .border(1.dp, themed(SolidColor(tc(0x2E8B5CF6)), Brush.linearGradient(listOf(tc(0x80B4A5FF), Color(0x1AFFFFFF), tc(0x4D9F8CFF)))), shape)
-        .padding(pad)
+    if (Design.isNew) return spatial(16.dp, 6.dp).padding(pad)
+    return bento(0).padding(pad)
 }
 
 /** Timers screen ke upar wala sliders icon. */
