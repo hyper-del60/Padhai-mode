@@ -113,7 +113,7 @@ fun NewHomeScreen(
                 NexoSwitch(checked = strict, onChange = onStrict)
             }
         }
-        var showOpts by rememberSaveable { mutableStateOf(false) }
+        var settings by rememberSaveable { mutableStateOf(false) }
         var alerts by remember(tab) { mutableStateOf(Prefs.feature(ctx, "chime", true)) }
         val begin: () -> Unit = {
             if (Build.VERSION.SDK_INT >= 33 &&
@@ -134,12 +134,12 @@ fun NewHomeScreen(
             FocusModeScreen(minutes, onMinutes, serviceOn, begin) { focusMode = false }
         } else Column(Modifier.fillMaxSize()) {
             when {
-                tab == 0 -> HomeHeader(streak)
+                tab == 0 -> HomeHeader(streak) { settings = true }
                 tab == 1 && pomoScreen -> NewHeader("Pomodoro", { pomoScreen = false }) {
                     NChip(if (pomodoro == 0) "Off" else "On", pomodoro != 0) { onPomodoro(if (pomodoro == 0) 6 else 0) }
                 }
                 tab == 3 -> NewHeader("Stats", { tab = 0 })
-                tab == 4 -> NewHeader(TabTitles[3], { tab = 0 })
+                tab == 4 -> NewHeader("Setup", { tab = 0 })
                 else -> NewHeader(TabTitles[tab], { tab = 0 })
             }
             key(tab) {
@@ -149,25 +149,65 @@ fun NewHomeScreen(
                 ) {
                     when (tab) {
                         0 -> {
-            HomeHero(
-                minutes = minutes.toInt(),
-                todayMs = todayMs,
-                goalMin = Prefs.goalMinutes(ctx),
-                onGoal = { tab = 4 },
-                onOptions = { showOpts = !showOpts },
-                onPlay = { focusMode = true },
-                alertsOn = alerts,
-                onBell = { alerts = !alerts; Prefs.setFeature(ctx, "chime", alerts) }
+            FocusBento(
+                profile, minutes.toInt(), todayMs, monthMs, streak, pomodoro, strict, Prefs.feature(ctx, "presets", true),
+                onStart = { focusMode = true }, onSession = { settings = true }, onStats = { tab = 3 },
+                onPomodoro = { tab = 1; pomoScreen = true }, onStrict = { onStrict(!strict) },
+                onPreset = { m, s, p -> onMinutes(m.toFloat()); onStrict(s); onPomodoro(p) }
             )
             if (!serviceOn) SetupCard()
-            if (showOpts) {
-            StatsCard(
-                todayMs = todayMs,
-                monthMs = monthMs,
-                streak = streak,
-                goalFraction = Prefs.goalMinutes(ctx).let { g -> if (g > 0) todayMs.toFloat() / (g * 60_000L).toFloat() else 0f }
-            )
+                        }
+                        1 -> {
+                            if (pomoScreen) PomodoroScreen(pomodoro, onPomodoro)
+                            else {
+            FolderCard("Essentials", if (strict) "Strict on" else "Strict off") {
+                Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(Ic.Lock)
+                    Box(Modifier.weight(1f).padding(start = 12.dp)) { strictRow() }
+                }
+                Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(Ic.Grid)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text("Allowed apps", fontWeight = FontWeight.Medium)
+                        Text(
+                            if (allowedCount == 0) "None chosen yet" else if (allowedCount == 1) "1 app stays open" else "$allowedCount apps stay open",
+                            fontSize = 13.sp, color = Ds.Muted
+                        )
+                    }
+                    Button(
+                        onClick = onPick,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = Ds.Fill, contentColor = Ds.OnFill)
+                    ) { Text("Choose") }
+                }
+            }
 
+            SettingsFolders(pomodoro, 1, { pomoScreen = true })
+                        }
+                        }
+                        2 -> {
+                            SettingsFolders(pomodoro, 2)
+                        }
+                        3 -> {
+                            StatsScreen()
+                            ProgressCards()
+                            SettingsFolders(pomodoro, 3)
+                        }
+                        else -> {
+                            FolderCard("Setup & tools", if (serviceOn && batteryOk) "All good" else "Needs attention") {
+                                SetupCheck()
+                                BackgroundRow(batteryOk)
+                                GuardLogButton()
+                            }
+                            ToolsCard(refresh)
+                        }
+                    }
+                }
+            }
+            NexoTabBar(tab) { tab = it; pomoScreen = false }
+        }
+        if (settings) SettingsDialog(onClose = { settings = false }, goTo = { tab = it; pomoScreen = false; settings = false }) {
+            if (!serviceOn) SetupCard()
             Column(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Session length", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ds.Ink)
@@ -203,59 +243,6 @@ fun NewHomeScreen(
                 }
             }
             Box(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin)) { strictRow() }
-                        }
-                        }
-                        1 -> {
-                            if (pomoScreen) PomodoroScreen(pomodoro, onPomodoro)
-                            else {
-            FolderCard("Essentials", if (strict) "Strict on" else "Strict off") {
-                Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(Ic.Lock)
-                    Box(Modifier.weight(1f).padding(start = 12.dp)) { strictRow() }
-                }
-                Row(Modifier.fillMaxWidth().nexoTile(), verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(Ic.Grid)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text("Allowed apps", fontWeight = FontWeight.Medium)
-                        Text(
-                            if (allowedCount == 0) "None chosen yet" else if (allowedCount == 1) "1 app stays open" else "$allowedCount apps stay open",
-                            fontSize = 13.sp, color = Ds.Muted
-                        )
-                    }
-                    Button(
-                        onClick = onPick,
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = Ds.Fill, contentColor = Ds.OnFill)
-                    ) { Text("Choose") }
-                }
-            }
-
-            SettingsFolders(pomodoro, 1, { pomoScreen = true })
-                        }
-                        }
-                        2 -> {
-                            SettingsFolders(pomodoro, 2)
-                        }
-                        3 -> StatsScreen()
-                        else -> {
-                            FolderCard("Appearance") {
-                                Text("Theme", fontSize = 13.sp, color = Ds.Muted)
-                                WallpaperChips()
-                                FeatureRow("New design", "Turn off to go back to the old look.", { Design.isNew }, { Design.set(ctx, it) })
-                            }
-                            ProgressCards()
-                            SettingsFolders(pomodoro, 3) {
-                            FolderCard("Setup & tools", if (serviceOn && batteryOk) "All good" else "Needs attention") {
-                                SetupCheck()
-                                BackgroundRow(batteryOk)
-                                GuardLogButton()
-                            }
-                            }
-                        }
-                    }
-                }
-            }
-            NexoTabBar(tab) { tab = it; pomoScreen = false }
         }
     }
 
