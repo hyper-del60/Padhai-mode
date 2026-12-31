@@ -132,29 +132,6 @@ fun StatsScreen() {
             StatTile(Ic.Target, "Goal progress", if (goal > 0) "${minOf(100L, total * 100 / goal)}%" else "No goal", Modifier.weight(1f))
             StatTile(Ic.Flame, "Best streak", if (best == 1) "1 day" else "$best days", Modifier.weight(1f))
         }
-        Column(Modifier.fillMaxWidth().dsCard().padding(16.dp)) {
-            var all by remember { mutableStateOf(false) }
-            val list = Prefs.temptTop(ctx, 30).mapNotNull { (pkg, n) ->
-                runCatching { ctx.packageManager.getApplicationInfo(pkg, 0).loadLabel(ctx.packageManager).toString() }.getOrNull()?.let { Triple(pkg, it, n) }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Most tried apps", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ds.Ink)
-                if (list.size > 4) Text(if (all) "Show less" else "See all", Modifier.clickable { all = !all }, fontSize = 13.sp, color = Ds.Soft)
-            }
-            if (list.isEmpty()) Text("Nothing blocked yet. Apps you try to open during focus show up here.", Modifier.padding(top = 4.dp), fontSize = 13.sp, color = Ds.Muted)
-            list.take(if (all) 12 else 4).chunked(4).forEach { row ->
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    row.forEach { (pkg, name, n) ->
-                        Column(Modifier.weight(1f).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            AppIcon(pkg, 40.dp)
-                            Text(name, fontSize = 12.sp, color = Ds.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            Text(if (n == 1) "1 try" else "$n tries", fontSize = 12.sp, color = Ds.Muted)
-                        }
-                    }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
     }
 }
 
