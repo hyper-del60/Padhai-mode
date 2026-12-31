@@ -130,11 +130,11 @@ private val NexoShapes = Shapes(
 @Composable
 fun NexoCard(
     modifier: Modifier = Modifier,
-    color: Color = themed(tc(0xCC141026), tc(0xC01F1E2E)),
+    color: Color = themed(tc(0xEB1A1433), tc(0xC01F1E2E)),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
-        modifier = modifier,
+        modifier = if (Design.isNew) modifier.lift(RoundedCornerShape(22.dp), 12.dp) else modifier,
         shape = RoundedCornerShape(themed(22, 28).dp),
         colors = CardDefaults.cardColors(containerColor = color, contentColor = Ink),
         border = BorderStroke(themed(1f, 1.4f).dp, NexoEdge),

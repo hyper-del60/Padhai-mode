@@ -54,6 +54,7 @@ object Ds {
 }
 
 fun Modifier.dsCard(): Modifier {
+    if (Design.isNew) return spatial(Ds.Radius, 12.dp)
     val shape = RoundedCornerShape(Ds.Radius)
     return clip(shape).background(Ds.Card).border(1.dp, Ds.Edge, shape)
 }
@@ -142,7 +143,8 @@ fun NIcon(ic: Ic, size: Dp = 22.dp, tint: Color = Ds.Soft) {
 /** Har row/tile ke aage wala ek jaisa icon-box. */
 @Composable
 fun IconBadge(ic: Ic) {
-    Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Ds.Primary.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(36.dp).lift(RoundedCornerShape(12.dp), 8.dp).clip(RoundedCornerShape(12.dp))
+        .background(Brush.linearGradient(listOf(tc(0xFF4C3A8C), tc(0xFF221A45)))), contentAlignment = Alignment.Center) {
         NIcon(ic, 20.dp)
     }
 }

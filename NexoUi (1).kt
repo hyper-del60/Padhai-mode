@@ -77,6 +77,7 @@ fun NexoBackground(content: @Composable () -> Unit) {
         else if (Design.isNew) {
             Wallpaper(Wall.value)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = floatArrayOf(0.45f, 0.7f, 0.5f, 0.7f, 0f)[wallScreen.coerceIn(0, 4)])))
+            SpatialGlow()
         } else Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -237,6 +238,7 @@ val NexoEdge get() = Brush.linearGradient(themed(listOf(tc(0x4D8B5CF6), tc(0x4D8
 
 /** Box ke andar har cheez ka apna chhota box. */
 fun Modifier.nexoTile(pad: Dp = 12.dp): Modifier {
+    if (Design.isNew) return spatial(16.dp, 6.dp).padding(pad)
     val shape = RoundedCornerShape(themed(16, 18).dp)
     return clip(shape).background(themed(tc(0x99191330), Color(0x14FFFFFF)))
         .border(1.dp, themed(SolidColor(tc(0x2E8B5CF6)), Brush.linearGradient(listOf(tc(0x80B4A5FF), Color(0x1AFFFFFF), tc(0x4D9F8CFF)))), shape)
