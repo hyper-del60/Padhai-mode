@@ -151,11 +151,40 @@ fun NewHomeScreen(
                         0 -> {
             FocusBento(
                 profile, minutes.toInt(), todayMs, monthMs, streak, pomodoro, strict, Prefs.feature(ctx, "presets", true),
-                onStart = { focusMode = true }, onSession = { settings = true }, onStats = { tab = 3 },
-                onPomodoro = { tab = 1; pomoScreen = true }, onStrict = { onStrict(!strict) },
+                onStart = { focusMode = true }, onSession = { val all = listOf(25, 45, 60, 90); onMinutes(all[(all.indexOf(minutes.toInt()) + 1) % all.size].toFloat()) }, onStats = { tab = 3 },
+                onPomodoro = { onPomodoro(nextPomo(pomodoro)) }, onStrict = { onStrict(!strict) },
                 onPreset = { m, s, p -> onMinutes(m.toFloat()); onStrict(s); onPomodoro(p) }
             )
             if (!serviceOn) SetupCard()
+            Column(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Session length", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ds.Ink)
+                    Text("${minutes.toInt()} min", fontSize = 16.sp, color = Ds.Soft)
+                }
+                StudySlider(minutes, onMinutes)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(25, 45, 60, 90).forEach { m ->
+                        NChip("$m min", minutes.toInt() == m, Modifier.weight(1f)) { onMinutes(m.toFloat()) }
+                    }
+                }
+                if (allowedCount == 0) Text("No apps allowed, so only the phone dialer will stay open.", fontSize = 13.sp, color = Ds.Muted)
+                if (!serviceOn) Text("Finish the setup above before you start.", fontSize = 13.sp, color = Ds.Muted)
+            }
+            Column(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Study profile", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ds.Ink)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StudyProfiles.forEach { p -> NChip(p, p == profile) { onProfile(p) } }
+                }
+            }
+            if (Prefs.feature(ctx, "presets", true)) {
+                Box(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin)) {
+                    PresetsRow(minutes.toInt(), strict, pomodoro) { m, s, p ->
+                        onMinutes(m.toFloat())
+                        onStrict(s)
+                        onPomodoro(p)
+                    }
+                }
+            }
                         }
                         1 -> {
                             if (pomoScreen) PomodoroScreen(pomodoro, onPomodoro)
@@ -206,44 +235,7 @@ fun NewHomeScreen(
             }
             NexoTabBar(tab) { tab = it; pomoScreen = false }
         }
-        if (settings) SettingsDialog(onClose = { settings = false }, goTo = { tab = it; pomoScreen = false; settings = false }) {
-            if (!serviceOn) SetupCard()
-            Column(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Session length", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ds.Ink)
-                    Text("${minutes.toInt()} min", fontSize = 16.sp, color = Ds.Soft)
-                }
-                StudySlider(minutes, onMinutes)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(25, 45, 60, 90).forEach { m ->
-                        NChip("$m min", minutes.toInt() == m, Modifier.weight(1f)) { onMinutes(m.toFloat()) }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().clickable { onPomodoro(nextPomo(pomodoro)) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pomodoro", Modifier.weight(1f))
-                    Text(pomoLabel(pomodoro), Modifier.padding(end = 8.dp), fontSize = 14.sp, color = Ds.Soft)
-                    NIcon(Ic.Next, 18.dp, Ds.Muted)
-                }
-                if (allowedCount == 0) Text("No apps allowed, so only the phone dialer will stay open.", fontSize = 13.sp, color = Ds.Muted)
-                if (!serviceOn) Text("Finish the setup above before you start.", fontSize = 13.sp, color = Ds.Muted)
-            }
-            Column(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Study profile", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ds.Ink)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StudyProfiles.forEach { p -> NChip(p, p == profile) { onProfile(p) } }
-                }
-            }
-            if (Prefs.feature(ctx, "presets", true)) {
-                Box(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin)) {
-                    PresetsRow(minutes.toInt(), strict, pomodoro) { m, s, p ->
-                        onMinutes(m.toFloat())
-                        onStrict(s)
-                        onPomodoro(p)
-                    }
-                }
-            }
-            Box(Modifier.fillMaxWidth().dsCard().padding(Ds.Margin)) { strictRow() }
-        }
+        if (settings) SettingsDialog(onClose = { settings = false }, goTo = { tab = it; pomoScreen = false; settings = false })
     }
 
     if (confirmStop) {
