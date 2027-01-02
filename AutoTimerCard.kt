@@ -98,7 +98,7 @@ fun AutoTimerCard() {
     LaunchedEffect(Unit) { while (true) { delay(15_000L); now = System.currentTimeMillis() } }
 
     fun timeText(ms: Long): String = DateFormat.getTimeFormat(ctx).format(Date(ms))
-    val nextUp = slots.indices.filter { slots[it].on }.minByOrNull { Schedule.nextStart(slots[it], now) }
+    val nextUp = slots.indices.filter { it != Schedule.BED && slots[it].on }.minByOrNull { Schedule.nextStart(slots[it], now) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val bannerShape = RoundedCornerShape(18.dp)
@@ -114,12 +114,12 @@ fun AutoTimerCard() {
                 else "Next up: ${slotName(slots[nextUp].hour)} \u2022 ${timeText(Schedule.nextStart(slots[nextUp], now))}",
                 Modifier.weight(1f).padding(end = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium
             )
-            Pill("${slots.count { it.on }} active")
+            Pill("${slots.indices.count { it != Schedule.BED && slots[it].on }} active")
         }
         if (Design.isNew) Text("Study timers", Modifier.padding(top = 4.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         else Spacer(Modifier.height(2.dp))
 
-        slots.indices.sortedBy { slots[it].hour * 60 + slots[it].minute }.forEach { i ->
+        slots.indices.filter { it != Schedule.BED }.sortedBy { slots[it].hour * 60 + slots[it].minute }.forEach { i ->
             val s = slots[i]
             val highlight = i == nextUp
             val skipped = s.on && s.skipDay >= Schedule.startOfDay(now)

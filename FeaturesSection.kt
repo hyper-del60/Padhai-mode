@@ -88,7 +88,7 @@ fun SettingsFolders(pomodoro: Int, tab: Int, openPomo: () -> Unit = {}, slot: @C
         }
         if (!Design.isNew) extra()
     FolderCard("Display", if (goal == 0) "Goal off" else "Goal " + (if (goal % 60 == 0) "${goal / 60} h" else "$goal min")) {
-        if (!Design.isNew) FeatureRow("New design", "Turn off to go back to the old look.",
+        if (!Design.isNew) FeatureRow("Spatial UI", "On: Spatial UI. Off: Bento Grid.",
             { Design.isNew }, { Design.set(ctx, it) })
         FeatureRow("Show 7-day history", "Bar chart of your last 7 days.",
             { Prefs.feature(ctx, "history", true) }, { Prefs.setFeature(ctx, "history", it) })
@@ -129,7 +129,7 @@ private fun featureIcon(title: String): Ic = when (title) {
     "Clock-change warning" -> Ic.Clock
     "Quick presets" -> Ic.Bolt
     "Show 7-day history" -> Ic.Bars
-    "New design" -> Ic.Palette
+    "Spatial UI" -> Ic.Palette
     else -> Ic.Shield
 }
 

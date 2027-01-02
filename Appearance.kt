@@ -46,7 +46,7 @@ fun SettingsDialog(onClose: () -> Unit, goTo: (Int) -> Unit, session: (@Composab
                     }
                     ThemePicker()
                     Column(Modifier.fillMaxWidth().bento()) {
-                        FeatureRow("New design", "Turn off to go back to the old look.",
+                        FeatureRow("Spatial UI", "On: Spatial UI. Off: Bento Grid.",
                             { Design.isNew }, { Design.set(ctx, it) })
                     }
                     if (!Design.isNew) TextButton(onClick = { openAppInfo(ctx) }) { Text("App info", color = Color.White) }
